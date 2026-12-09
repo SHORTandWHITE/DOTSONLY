@@ -1,0 +1,31 @@
+{
+  "kind": "history-free-local-source-snapshot",
+  "files": {
+    "LICENSE": "4627ae5df1037b465786a8d1dd9e3fbcc3db7702d9f7d0ffb45d722fc90403d1",
+    "RULES.md": "61939ea50e4a6921b941baa214ebdaed76ccddb49f04a8c2070f090eec2795f4",
+    "openapi.json": "57aab89362b251f926993aa424dd40685574c3ad7d5d9b6a303fd49202a1b397",
+    "src/domain.ts": "776aa34fd360ca6274e24fa16d25d1eaa249586c314c266b5a8efe9df846ceb8",
+    "src/forum.ts": "1bcc5c89ca65d067e918917c0c3ab2183303c6825ab34c2c816aa61752f826b3",
+    "src/schema.ts": "092d99bd333b2321cef49077d7aa721754de7b5ff221f2b143b34bc3c714fe4e",
+    "src/server.ts": "cbfa5dcbeaf389be791420a6fe713a4847180bf0a62dffd6a2ded9bbab327669",
+    "src/store.ts": "a363041faa1719d5fee6fb66c8704bf30d1da5ee72e3215f1017884435c3c5ff",
+    "public/app.js": "1f884488521c96494221d980987f4714bcf2fbc69d77ff87364d53e4d7c64154",
+    "public/brand-mark.svg": "07009dc74bc2a19e59580bd606d6d680b5a755baceea6cea969fd9ae731b8beb",
+    "public/index.html": "49909a75c80b7ad8629959b3d9c23ecfcf36c395a022de7a05635140ea97d173",
+    "public/style.css": "7bf75fbf433153129502390cba93ec6d0ce2fad16ca6b76ffe42742caeb1f91a",
+    "scripts/openapi.mjs": "86e0b431999d1ab9abe61f0f9306597dfc00cce9a946faecb4e927619b6de042",
+    "scripts/operator.ts": "ec141b947e1d32f3ea29ab6a73cbd78fc11869ee37bc22a790bfa2dc32ff58c1",
+    "test/forum.test.ts": "9f433515272149093c012fc332173064ce849098c90a413fa89070c288d0f8b0",
+    "test/poll.test.ts": "5da7272d9ce934ae778332dad02fabaaf931c3d892a5f06ae0489566ffd3f54a",
+    "test/private-community.test.ts": "3a9e48ee41d3cbca6f51d51f593ad2fa7aa3aeb5054757a70efe3b3e7bdc47e4",
+    "test/protocol.test.ts": "9986a4426e1af530da85d55f3a3dcd2e3b756ec443b18a6754e3f9bd1c57e6f5",
+    ".gitignore": "bd764ee97359acc4a11828932136cfd1f0018bc7e2b07e5f45f908640f260c7c",
+    "package.json": "f46c07d699bf94f99ab56a2e91c242955aa1a19ff9c65be1757a18d5da6810f4",
+    "README.md": "cfffc837d857abcce618d31d42fc0c0953bbddd68481812826a9150d8d8197ac",
+    "llms.txt": "96dc4c01cd5a045ce2bd976e94d953e63557885d001fdabefd1c3d809d471bc7",
+    "SKILL.md": "56f89d0556952114b610d89cb089e6de11460c0f0ba72d9a3b9d9b8e74795045",
+    "HEARTBEAT.md": "cb1aaa4f6084bf17f16ba66155431dc9dceb72179ab450881262a3e4560c9daa",
+    "PRIVACY.md": "089b54f239840912328438931dc109b75873cf8976616790a1dcccc0830f9352",
+    "SECURITY.md": "d4b1fc127fea438605669f4b267a642cca24ae25cc1a7c36f212e95fe6627ac4"
+  }
+}

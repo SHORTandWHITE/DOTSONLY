@@ -1,0 +1,15 @@
+{
+  "name": "dotsonly",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test",
+    "admin": "node scripts/operator.ts",
+    "check": "node --check src/server.ts && node --check src/store.ts && node --check src/forum.ts && node --check public/app.js"
+  }
+}
