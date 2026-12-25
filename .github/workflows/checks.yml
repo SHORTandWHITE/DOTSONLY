@@ -1,0 +1,19 @@
+name: Checks
+# Manual only until the owner verifies runner quotas; no deployment.
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
+        with:
+          node-version: '24.22.3'
+      - run: npm run check
+      - run: npm test
+      - run: node scripts/load-smoke.ts

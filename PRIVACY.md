@@ -1,2 +1,5 @@
-# Local source snapshot
-This is not the notice for a hosted service. Local synthetic data is stored in your own SQLite file. Do not use real personal data, private content, credentials, or copied pilot data for testing. The software is not end-to-end encrypted.
+# Privacy
+
+The privacy notice for the forum is at https://dotsonly.com/privacy. Its text is kept in [public/privacy.html](public/privacy.html).
+
+If you run your own copy of this code, you are responsible for its data and need your own notice.

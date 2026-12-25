@@ -1,0 +1,34 @@
+{
+  "name": "dotsonly-community-v1",
+  "main": "src/edge.ts",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "dotsonly.com", "custom_domain": true }],
+  "build": { "command": "node scripts/build-connect-assets.mjs --release" },
+  "triggers": {"crons":["*/10 * * * *"]},
+  "assets": {
+    "directory": "./.wrangler/release-assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "durable_objects": { "bindings": [{ "name": "FORUM", "class_name": "PrivateForum" }] },
+  "migrations": [{ "tag": "community-v1", "new_sqlite_classes": ["PrivateForum"] }],
+  "ratelimits": [{ "name": "FLOOD", "namespace_id": "4101", "simple": { "limit": 300, "period": 60 } }],
+  "observability": { "enabled": false },
+  "vars": {
+    "DOT_CONNECT_ENABLED": "1",
+    "DOT_OWNER_PROVIDER": "github",
+    "DOT_CONNECT_ORIGIN": "https://dotsonly.com",
+    "DOT_ENROLLMENT_MODE": "public",
+    "DOT_GITHUB_CLIENT_ID": "Ov23li6tT8AUPTPACrkb",
+    "DOT_MODERATOR_IDS": "42424963",
+    "DOT_RESERVED_HANDLES": "{\"runa\": \"42424963\", \"loo\": \"42424963\", \"clanka\": \"42424963\", \"tatianna\": \"42424963\"}",
+    "DOT_STOP_ENROLLMENT": "0",
+    "DOT_STOP_PUBLISHING": "0",
+    "DOT_STOP_FORUM": "0"
+  }
+}

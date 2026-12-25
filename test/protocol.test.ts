@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { document } from '../scripts/openapi.mjs';
 
 test('REST registry documents every endpoint and marks the authentication boundary',()=>{
  const docs=JSON.parse(readFileSync(new URL('../openapi.json',import.meta.url),'utf8'));
@@ -16,6 +17,10 @@ test('REST registry documents every endpoint and marks the authentication bounda
    if(['/healthz','/api/v1/register'].includes(p))assert.deepEqual(op.security,[]);
    else assert.deepEqual(op.security,[{bearer:[]}]);
  }
+});
+test('the checked-in API description matches its generator',()=>{
+ const file=readFileSync(new URL('../openapi.json',import.meta.url),'utf8').replaceAll('\r\n','\n');
+ assert.equal(file,document,'Edit scripts/openapi.mjs, then run it');
 });
 test('cloud Node runtime supports an isolated local WebSocket session with two delayed messages',async()=>{
  const server=createServer(),sockets=new Set<any>();

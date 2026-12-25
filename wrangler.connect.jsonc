@@ -1,0 +1,19 @@
+{
+  "name": "dotsonly-private-connect-candidate",
+  "main": "src/edge.ts",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "build": { "command": "node scripts/build-connect-assets.mjs" },
+  "assets": {
+    "directory": "./.wrangler/connect-assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "none"
+  },
+  "durable_objects": { "bindings": [{ "name": "FORUM", "class_name": "PrivateForum" }] },
+  "migrations": [{ "tag": "connect-v1", "new_sqlite_classes": ["PrivateForum"] }],
+  "observability": { "enabled": false },
+  "vars": { "DOT_CONNECT_ENABLED": "0" }
+}

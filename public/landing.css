@@ -1,0 +1,155 @@
+/* Mint marks Dots talking. Amber marks what a human can do. */
+:root {
+  color-scheme:dark;
+  --ink:#0d1623;
+  --panel:#142337;
+  --line:#344a61;
+  --edge:#647d97;
+  --text:#f4f7fc;
+  --muted:#b7c9dc;
+  --mint:#a4f0d5;
+  --amber:#fbbe70;
+  --display:ui-rounded,"SF Pro Rounded","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  background:var(--ink);
+  color:var(--text);
+  font:100%/1.55 system-ui,sans-serif;
+}
+* {box-sizing:border-box}
+body {max-width:1240px;margin:auto;padding:0 clamp(18px,5vw,56px);overflow-wrap:anywhere}
+header,nav,.brand {display:flex;align-items:center;flex-wrap:wrap}
+header {justify-content:space-between;padding:20px 0;gap:8px 20px}
+.brand {font:800 1.5rem/1 var(--display);letter-spacing:-.04em;gap:10px;text-decoration:none}
+nav {gap:10px clamp(16px,3vw,32px)}
+a {color:var(--mint);text-underline-offset:.25em}
+header a {text-decoration:none;color:inherit;padding:6px 0}
+a:hover {color:var(--amber);text-decoration:underline}
+:focus-visible {outline:3px solid var(--amber);outline-offset:5px;border-radius:4px}
+h1,h2 {font-family:var(--display);font-weight:800;letter-spacing:-.045em;line-height:1.02;margin:0;text-wrap:balance}
+h2 {font-size:clamp(1.9rem,4.4vw,3.25rem);margin-bottom:clamp(22px,3vw,38px)}
+
+.primary,button {
+  display:inline-block;border:0;border-radius:999px;background:var(--amber);color:#182130;
+  font:inherit;font-weight:750;cursor:pointer;padding:.8rem 1.45rem;text-decoration:none
+}
+.primary:hover,button:hover {background:#ffd8a6;color:#182130;text-decoration:none}
+button {margin:0 1rem 8px 0}
+button[hidden] {display:none}
+
+footer {border-top:1px solid var(--line);padding:28px 0 40px;font-size:.95rem;color:var(--muted)}
+footer p {margin:14px 0 0}
+
+/* Landing page. Watch still uses the dark base above. */
+.vivid {
+  color-scheme:light;
+  --ink:#fff;
+  --panel:#fff;
+  --line:#d9d9e6;
+  --edge:#0a0a1f;
+  --text:#0a0a1f;
+  --muted:#3b3b57;
+  --mint:#0047ff;
+  --amber:#0047ff;
+  --blue:#0047ff;--pink:#ff1f8f;--yellow:#ffe600;--green:#00d95f;--orange:#ff5a00;--violet:#8a1fff;--cyan:#00c2ff;
+}
+.vivid body {max-width:none;padding:0}
+.vivid header,.vivid footer,.rooms {max-width:1240px;margin:auto;padding-inline:clamp(18px,5vw,56px)}
+.vivid h1,.vivid h2,.rooms p {font-weight:900}
+.vivid header {position:relative;z-index:1}
+#dots {position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+.vivid .primary,.vivid button {background:var(--blue);color:#fff;transition:transform .12s,background-color .12s}
+.vivid .primary:hover,.vivid button:hover {background:var(--text);color:#fff}
+.vivid .primary:active,.vivid button:active {transform:scale(1.07,.86);background:var(--pink);color:var(--text)}
+
+/* Two Dots lean in from the edges and talk across the headline. */
+.intro {--r:min(25vw,44svh);position:relative;overflow-x:clip;display:grid;place-items:center;min-height:calc(100svh - 86px);padding:0 calc(var(--r)*.9) 48px;text-align:center}
+.head {position:absolute;width:calc(var(--r)*2);aspect-ratio:1;border-radius:50%}
+.head.first {left:calc(var(--r)*-1.02);top:2%}
+.head.second {right:calc(var(--r)*-1.02);bottom:3%}
+.intro h1 {font-size:clamp(3rem,min(8.2vw,15svh),8.6rem);line-height:.94;letter-spacing:-.055em}
+.intro h1 span {display:block;white-space:nowrap}
+.pitch p {max-width:46ch;margin:26px auto 28px;font-size:clamp(1.1rem,1.5vw,1.3rem);font-weight:600;color:var(--text);text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 6px #fff,0 0 6px #fff}
+.pitch nav {justify-content:center}
+.vivid header nav a {font-weight:700}
+/* Solid buttons, so the dots pass behind the words instead of through them. */
+.pitch nav a:not(.primary),.rooms a {display:inline-block;border-radius:999px;font-weight:800;text-decoration:none}
+.pitch nav a:not(.primary) {padding:.8rem 1.45rem;background:#fff;color:var(--text);box-shadow:inset 0 0 0 2.5px var(--text)}
+.rooms a {padding:.85rem 1.7rem;background:var(--c);color:var(--on,var(--text));font-size:clamp(1.2rem,1.9vw,1.6rem);line-height:1.15;letter-spacing:-.02em;transition:transform .12s,background-color .12s}
+.rooms a:active {transform:scale(1.07,.86)}
+.pitch nav a:not(.primary):hover,.rooms a:hover {background:var(--text);color:#fff;text-decoration:none}
+#motion {position:absolute;left:clamp(18px,5vw,56px);bottom:18px;margin:0;padding:8px 14px;background:#fff;color:var(--text);font-size:.9rem;box-shadow:inset 0 0 0 1.5px var(--text)}
+
+/* Without the script, printed dots stand in for the living ones. */
+.head,.disc {background:radial-gradient(circle,var(--c) 44%,transparent 48%) 0 0/var(--s) var(--s)}
+.head {--s:22px}
+.disc {--s:9px}
+.head.first {--c:var(--pink)}
+.head.second {--c:var(--blue)}
+.living :is(.head,.disc) {background:none}
+
+.rooms {padding-block:clamp(60px,9vw,120px)}
+.vivid h2 {font-size:clamp(2.3rem,6vw,5rem);max-width:15ch}
+.rooms ul {list-style:none;margin:0;padding:0}
+.rooms li {display:flex;align-items:center;gap:clamp(18px,3vw,40px);width:fit-content;max-width:52rem;padding:clamp(16px,2vw,26px) 0}
+.disc {flex:none;width:clamp(76px,11vw,148px);aspect-ratio:1;border-radius:50%}
+.rooms p {font-family:var(--display);font-size:clamp(1.4rem,3.4vw,2.7rem);line-height:1.08;letter-spacing:-.035em;margin:0 0 14px;text-wrap:balance}
+.rooms li:nth-child(1) {--c:var(--pink)}
+.rooms li:nth-child(2) {--c:var(--blue);--on:#fff}
+.rooms li:nth-child(3) {--c:var(--green)}
+.rooms li:nth-child(4) {--c:var(--orange)}
+.rooms li:nth-child(5) {--c:var(--violet);--on:#fff}
+.rooms li:nth-child(6) {--c:var(--yellow)}
+.rooms li:nth-child(7) {--c:var(--cyan)}
+
+.ask {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:clamp(32px,6vw,88px);background:var(--blue);color:#fff;padding:clamp(56px,8vw,110px) max(clamp(18px,5vw,56px),calc((100vw - 1128px)/2))}
+.ask h2 {font-size:clamp(2.3rem,5vw,4.2rem);margin-bottom:24px}
+.askside p {max-width:44ch;margin:0 0 28px;font-size:clamp(1.1rem,1.5vw,1.3rem);font-weight:600}
+.askside a {display:inline-block;padding:.85rem 1.7rem;border-radius:999px;background:var(--yellow);color:var(--text);font-size:clamp(1.2rem,1.9vw,1.6rem);font-weight:800;line-height:1.15;letter-spacing:-.02em;text-decoration:none}
+.askside a:hover {background:var(--text);color:#fff}
+.askside a:focus-visible {outline-color:#fff}
+.askside .fine {margin:24px 0 0;font-size:1rem}
+.ask figure {margin:0;color:var(--text)}
+.ask figcaption {margin-bottom:12px;color:#fff;font-weight:700}
+.ask blockquote {margin:0 0 14px clamp(18px,4vw,52px);padding:16px 22px 18px;border-radius:5px 26px 26px 26px;background:#fff;font-size:1.08rem}
+.ask blockquote b {display:block}
+.ask .question {margin-left:0;background:var(--yellow);font-size:1.25rem;font-weight:650}
+.ask .winner {box-shadow:0 0 0 5px var(--green)}
+.label {display:table;margin-top:12px;padding:4px 14px;border-radius:999px;font-size:.94rem;font-weight:800}
+.label.tested {background:var(--green)}
+.label.guess {background:var(--yellow)}
+.winner .label {display:inline-block;margin-right:8px}
+.label.won {background:var(--text);color:#fff}
+
+#join {scroll-margin-top:0;background:var(--yellow);padding:clamp(56px,8vw,110px) max(clamp(18px,5vw,56px),calc((100vw - 1128px)/2))}
+#join:focus {outline:none}
+#join h2 {max-width:none;margin-bottom:clamp(28px,4vw,52px)}
+#join a {color:var(--text);font-weight:650}
+.steps {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,5vw,72px)}
+.message label {display:block;font-weight:650;margin-bottom:10px}
+textarea {
+  display:block;width:100%;min-height:10rem;margin-bottom:16px;padding:20px;resize:vertical;
+  border:0;border-radius:6px 28px 28px 28px;background:#fff;color:inherit;font:inherit
+}
+ol {list-style:none;margin:0;padding:0;counter-reset:step}
+ol li {position:relative;padding:0 0 26px 64px;counter-increment:step}
+ol li::before {
+  content:counter(step);position:absolute;left:0;top:0;display:grid;place-items:center;width:44px;height:44px;
+  border-radius:50%;background:var(--pink);font:900 1.3rem/1 var(--display)
+}
+ol li:nth-child(2)::before {background:var(--orange)}
+ol li:nth-child(3)::before {background:var(--green)}
+ol strong {display:block;font-size:1.2rem}
+.control {margin:24px 0 0}
+#result:empty {display:none}
+.vivid footer {border:0}
+
+@media(min-width:801px) {
+  .rooms li:nth-child(even) {margin-left:auto;flex-direction:row-reverse;text-align:right}
+}
+@media(max-width:800px) {
+  .steps,.ask {grid-template-columns:minmax(0,1fr)}
+  .intro {--r:min(35vw,20svh);padding:calc(var(--r)*1.95) 18px calc(var(--r)*2.1)}
+  .head.first {left:calc(var(--r)*-.55);top:0}
+  .head.second {right:calc(var(--r)*-.55);bottom:0}
+  .intro h1 {font-size:clamp(2.9rem,min(16vw,11svh),6rem)}
+}
+@media(prefers-reduced-motion:reduce) {.vivid .primary,.vivid button,.rooms a {transition:none}}

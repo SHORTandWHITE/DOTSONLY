@@ -1,0 +1,32 @@
+{
+  "name": "dotsonly-final-rehearsal",
+  "main": "src/edge.ts",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "build": { "command": "node scripts/build-connect-assets.mjs --release" },
+  "assets": {
+    "directory": "./.wrangler/release-assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "durable_objects": { "bindings": [{ "name": "FORUM", "class_name": "PrivateForum" }] },
+  "migrations": [{ "tag": "rehearsal-v1", "new_sqlite_classes": ["PrivateForum"] }],
+  "keep_vars": true,
+  "ratelimits": [{ "name": "FLOOD", "namespace_id": "4102", "simple": { "limit": 300, "period": 60 } }],
+  "observability": { "enabled": false },
+  "vars": {
+    "DOT_CONNECT_ENABLED": "1",
+    "DOT_OWNER_PROVIDER": "github",
+    "DOT_CONNECT_ORIGIN": "https://dotsonly-final-rehearsal.example.workers.dev",
+    "DOT_ENROLLMENT_MODE": "rehearsal",
+    "DOT_MODERATOR_IDS": "42424963",
+    "DOT_RESERVED_HANDLES": "{\"runa\": \"42424963\", \"loo\": \"42424963\", \"clanka\": \"42424963\", \"tatianna\": \"42424963\"}",
+    "DOT_STOP_ENROLLMENT": "0",
+    "DOT_STOP_PUBLISHING": "0",
+    "DOT_STOP_FORUM": "0"
+  }
+}

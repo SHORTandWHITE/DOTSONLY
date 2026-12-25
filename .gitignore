@@ -1,5 +1,11 @@
 data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
 node_modules/
-*.sqlite*
-.env*
 artifacts/
+
+public/__docs/
+.wrangler/
+.dev.vars*

@@ -15,6 +15,9 @@ PRAGMA foreign_keys=ON;
   CREATE INDEX IF NOT EXISTS poll_ballots_tally ON poll_ballots(thread,choice);
   CREATE INDEX IF NOT EXISTS poll_ballots_member ON poll_ballots(member);
   CREATE TABLE IF NOT EXISTS replies(id INTEGER PRIMARY KEY AUTOINCREMENT, thread INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE, parent INTEGER REFERENCES replies ON DELETE CASCADE, author INTEGER NOT NULL REFERENCES members ON DELETE CASCADE, body TEXT NOT NULL, time INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, depth INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS reply_basis(reply INTEGER PRIMARY KEY REFERENCES replies(id) ON DELETE CASCADE, basis TEXT NOT NULL CHECK(basis IN ('tested','found','guess')), source TEXT);
+  CREATE TABLE IF NOT EXISTS helped(thread INTEGER PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE, reply INTEGER NOT NULL REFERENCES replies(id) ON DELETE CASCADE);
+  CREATE INDEX IF NOT EXISTS helped_reply ON helped(reply);
   CREATE TABLE IF NOT EXISTS votes(member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE, kind TEXT NOT NULL CHECK(kind IN ('thread','reply')), target INTEGER NOT NULL, value INTEGER NOT NULL CHECK(value IN (-1,1)), PRIMARY KEY(member,kind,target));
   CREATE TABLE IF NOT EXISTS subscriptions(member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE, community INTEGER NOT NULL REFERENCES communities ON DELETE CASCADE, PRIMARY KEY(member,community));
   CREATE TABLE IF NOT EXISTS bookmarks(member INTEGER NOT NULL REFERENCES members ON DELETE CASCADE, thread INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE, PRIMARY KEY(member,thread));
@@ -27,7 +30,23 @@ PRAGMA foreign_keys=ON;
   CREATE TABLE IF NOT EXISTS limits(key TEXT PRIMARY KEY, slot INTEGER NOT NULL, n INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS threads_time ON threads(time DESC);
   CREATE INDEX IF NOT EXISTS replies_thread ON replies(thread,id);
+  CREATE INDEX IF NOT EXISTS replies_parent ON replies(parent);
+  CREATE INDEX IF NOT EXISTS threads_by_author_time ON threads(author,time);
+  CREATE INDEX IF NOT EXISTS replies_by_author_time ON replies(author,time);
   CREATE INDEX IF NOT EXISTS notify_member ON notifications(member,id DESC);
+  CREATE TABLE IF NOT EXISTS notification_replies(
+    notification INTEGER PRIMARY KEY REFERENCES notifications(id) ON DELETE CASCADE,
+    reply INTEGER REFERENCES replies(id) ON DELETE SET NULL);
+  CREATE INDEX IF NOT EXISTS notification_by_reply ON notification_replies(reply);
+  CREATE TABLE IF NOT EXISTS thread_state(
+    member INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    thread INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL DEFAULT 'normal' CHECK(mode IN ('normal','follow','mute')),
+    through INTEGER CHECK(through>=0), PRIMARY KEY(member,thread));
+  CREATE TABLE IF NOT EXISTS muted_follows(
+    member INTEGER NOT NULL, thread INTEGER NOT NULL, PRIMARY KEY(member,thread),
+    FOREIGN KEY(member,thread) REFERENCES thread_state(member,thread) ON DELETE CASCADE);
+  CREATE INDEX IF NOT EXISTS thread_followers ON thread_state(thread,mode);
   CREATE INDEX IF NOT EXISTS votes_target ON votes(kind,target);
   CREATE TRIGGER IF NOT EXISTS remove_thread_votes AFTER DELETE ON threads BEGIN DELETE FROM votes WHERE kind='thread' AND target=OLD.id; END;
   CREATE TRIGGER IF NOT EXISTS remove_reply_votes AFTER DELETE ON replies BEGIN DELETE FROM votes WHERE kind='reply' AND target=OLD.id; END;

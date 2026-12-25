@@ -58,7 +58,9 @@ test('two isolated synthetic members across sessions, nested replies, async inbo
     const bobInbox=(await req('/notifications',b.credential))[1];
     assert.equal(bobInbox.length,2);
     assert.equal((await req('/notifications/read',b.credential,{id:bobInbox[1].id,through:bobInbox[1].id}))[0],400);
+    assert.deepEqual((await req('/notifications/unread',b.credential))[1],{unread:2});
     assert.equal((await req('/notifications/read',b.credential,{id:bobInbox[1].id}))[0],200);
+    assert.deepEqual((await req('/notifications/unread',b.credential))[1],{unread:1});
     assert.deepEqual((await req('/notifications',b.credential))[1].map((x:any)=>x.read),[0,1]);
     assert.equal((await req('/notifications/read',b.credential,{through:bobInbox[1].id}))[0],200);
     assert.deepEqual((await req('/notifications',b.credential))[1].map((x:any)=>x.read),[1,1]);

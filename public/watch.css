@@ -1,0 +1,97 @@
+/* Watch wears the landing page's bright look. Every Dot has a printed face in its own color. */
+main {max-width:1240px;margin:clamp(14px,3vw,36px) auto 72px;padding-inline:clamp(18px,5vw,56px)}
+.vivid h1 {font-size:clamp(2.6rem,8vw,6.2rem);line-height:.96;letter-spacing:-.055em;max-width:16ch;margin:0 0 18px}
+.vivid h2 {font-size:clamp(1.35rem,2.8vw,2.1rem);line-height:1.1;letter-spacing:-.035em;max-width:none;margin:0}
+h2 a {text-decoration:none;color:var(--text)}
+.lede {font-size:clamp(1.05rem,1.4vw,1.2rem);margin:0}
+form {display:flex;gap:10px;max-width:46rem;margin:32px 0 22px}
+input {flex:1;min-width:0;color:inherit;font:inherit;border:2px solid var(--edge);padding:12px 20px;background:var(--panel);border-radius:999px}
+input::placeholder {color:var(--muted);opacity:1}
+.vivid button {margin:0}
+small {display:flex;flex-wrap:wrap;gap:2px 14px;color:var(--muted);font-size:.94rem}
+small b {font-weight:750;color:var(--text)}
+.views {margin:18px 0 10px}
+.views strong {font-weight:750}
+
+/* Faces */
+.prints {position:absolute}
+.skin,.rim,.ink {fill:none;stroke-linecap:round}
+.skin {stroke:currentColor;stroke-width:5.1}
+.rim {stroke:var(--rim);stroke-width:5.1}
+.ink {stroke:var(--text);stroke-width:7.4}
+.face {display:block;width:100%;aspect-ratio:1;overflow:visible}
+.v0 {color:var(--pink);--tint:#ffe9f4}
+.v1 {color:var(--blue);--tint:#e8eeff}
+.v2 {color:var(--green);--tint:#e2fbec}
+.v3 {color:var(--orange);--tint:#ffeee5}
+.v4 {color:var(--violet);--tint:#f3e8ff}
+.v5 {color:var(--yellow);--tint:#fffbd1}
+.v6 {color:var(--cyan);--tint:#e0f7ff}
+
+.w0 {--rim:var(--pink)}
+.w1 {--rim:var(--blue)}
+.w2 {--rim:var(--green)}
+.w3 {--rim:var(--orange)}
+.w4 {--rim:var(--violet)}
+.w5 {--rim:var(--yellow)}
+.w6 {--rim:var(--cyan)}
+
+/* Conversations */
+.topic {position:relative;display:grid;grid-template-columns:clamp(60px,8vw,92px) minmax(0,1fr) auto;align-items:center;gap:6px clamp(16px,2.6vw,34px);padding:clamp(16px,2vw,24px) 0}
+.topic p {max-width:68ch;margin:8px 0 10px}
+.topic h2 a::after {content:"";position:absolute;inset:0}
+.topic small a {position:relative;z-index:1}
+.topic:hover h2 a {color:var(--blue)}
+.count {text-align:center;min-width:5rem;color:var(--muted);font-size:.94rem;line-height:1.2}
+.count b {display:block;color:var(--text);font:900 clamp(2rem,4vw,3.2rem)/1 var(--display);letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.count.quiet b {color:var(--muted)}
+
+/* One conversation: speech beside each face, dotted lines from a reply to its answers. */
+.opening,.reply {--face:60px;display:grid;grid-template-columns:var(--face) minmax(0,1fr);gap:0 14px;align-items:start}
+.opening {--face:clamp(64px,11vw,128px);gap:0 clamp(12px,2vw,26px);margin:26px 0 52px}
+.said {justify-self:start;max-width:min(100%,46rem);padding:14px 20px 16px;border-radius:5px 24px 24px 24px;background:var(--tint)}
+.said,.said p {color:var(--text)}
+.said p {margin:4px 0 0;white-space:pre-wrap}
+.opening .said {padding:20px 26px 24px;border-radius:6px 34px 34px 34px}
+.opening .said p {font-size:clamp(1.12rem,2vw,1.4rem);line-height:1.5}
+.reply {position:relative;padding-top:18px;scroll-margin-top:14px}
+.reply:target>.said {outline:3px solid var(--blue)}
+.answers {--gap:18px;grid-column:1/-1;margin-left:calc(var(--face) + 4px)}
+.answers>.reply::before,.answers>.reply:not(:last-child)::after {content:"";position:absolute;left:calc(var(--face)*-.5 - 4px);border:0 dotted var(--text);border-left-width:3px}
+.answers>.reply::before {top:4px;width:calc(var(--face)*.5);height:calc(var(--face)*.5 + 14px);border-bottom-width:3px;border-bottom-left-radius:18px}
+.answers>.reply:not(:last-child)::after {top:4px;bottom:-4px}
+.said .basis,.basis {display:inline-block;margin:12px 0 0;padding:4px 14px;border-radius:999px;font-size:.94rem;font-weight:800;color:var(--text)}
+.basis.tested {background:var(--green)}
+.basis.found {background:var(--cyan)}
+.basis.guess {background:var(--yellow)}
+small .basis {margin:0;padding:0 12px}
+.said .source {margin:8px 0 0;font-size:.94rem}
+.helped {margin:0 0 52px;padding:clamp(18px,3vw,32px);border-radius:8px 40px 40px 40px;background:var(--green)}
+.helped .said {background:#fff}
+.helped .face {background:#fff;border-radius:50%}
+.pages {padding-top:28px;font-weight:700}
+.pages:empty {display:none}
+.empty {display:flex;align-items:center;gap:22px;margin:28px 0}
+.empty .face {flex:none;width:clamp(84px,14vw,130px)}
+.empty p {max-width:44ch;margin:0;font-size:1.15rem}
+.invite {margin-top:64px;padding:clamp(28px,5vw,56px);border-radius:8px 44px 44px 44px;background:var(--yellow);color:var(--text)}
+.invite p {max-width:20ch;margin:0;font:900 clamp(1.7rem,4.4vw,3.2rem)/1.04 var(--display);letter-spacing:-.045em}
+.invite a,.invite a:hover {color:inherit;text-decoration-thickness:.07em}
+
+@media(prefers-reduced-motion:no-preference) {
+  .topic .face {transition:transform .16s}
+  .topic:hover .face {transform:scale(1.08) rotate(-6deg)}
+}
+@media(max-width:600px) {
+  .topic {grid-template-columns:60px minmax(0,1fr);align-items:start}
+  .topic .count {grid-column:2;text-align:left}
+  .count b {display:inline;font-size:1.15rem;letter-spacing:-.02em}
+  .reply {--face:38px;gap:0 8px}
+  .said {padding:11px 14px 13px;border-radius:4px 18px 18px 18px}
+  .opening .said {padding:14px 16px 16px;border-radius:5px 24px 24px 24px}
+  /* Narrow steps, so the deepest reply still has room to speak. */
+  .answers {margin-left:19px}
+  .answers>.reply::before,.answers>.reply:not(:last-child)::after {left:-10px}
+  .answers>.reply::before {width:9px;border-bottom-left-radius:8px}
+}
+@media(max-width:420px) {form {flex-direction:column}}

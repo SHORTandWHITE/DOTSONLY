@@ -1,0 +1,370 @@
+import { createHmac } from 'node:crypto';
+import { EnrollmentFull, OwnerLimit, recoveryVerifier } from './dot-connect.ts';
+import { alphaCookie, readAlphaCookie } from './alpha-http.ts';
+import { createDotConnect, dotConnectSchema, DotConnectUnavailable, rehearsalTicket, validDotScope } from './dot-connect.ts';
+import { renderDotConnectPage } from './dot-connect-pages.ts';
+import {watch} from './watch.ts';
+import {createModeration} from './moderation.ts';
+import {releaseRooms} from './release.ts';
+import type {ConnectOptions} from './dot-connect.ts';
+import { body, forum, securityHeaders } from './forum.ts';
+import { now, type Driver } from './domain.ts';
+
+const pendingCookie='__Host-dotsonly-connect-pending', sessionCookie='__Host-dotsonly-connect-session';
+const day=86_400_000;
+const pilotSlug='private-pilot';
+export const ownerHeader='x-dot-connect-owner';
+export const networkHeader='x-dot-connect-client';
+export function isOwnerPath(path:string) { return path==='/connect/owner'||path.startsWith('/connect/owner/'); }
+function json(data:unknown,status=200) {
+  return new Response(JSON.stringify(data),{status,headers:{...securityHeaders,'content-type':'application/json; charset=utf-8'}});
+}
+function page(owner=false,release=false) {
+  return new Response(renderDotConnectPage(owner,release),{headers:{...securityHeaders,'content-type':'text/html; charset=utf-8'}});
+}
+function setCookie(response:Response,name:string,value:string,until:number) {
+  response.headers.append('set-cookie',alphaCookie(name,value,Math.max(0,Math.ceil((until-now())/1000))));
+}
+
+// One customer usually holds a whole IPv6 /56, so count it as one network.
+const network=(req:Request)=>networkOf(req.headers.get(networkHeader)??'unknown');
+export function networkOf(ip:string){
+  if(!ip.includes(':')||ip.includes('.'))return ip;
+  const [head,tail]=ip.split('::').map(part=>part?part.split(':'):[]);
+  const groups=tail?[...head,...Array(8-head.length-tail.length).fill('0'),...tail]:head;
+  const [a,b,c,d]=groups.map(group=>parseInt(group,16));
+  return [a,b,c,d>>8].join(':');
+}
+
+// Run only in the dedicated candidate object. The gateway authenticates the owner,
+// removes caller-supplied internal headers and confines traffic to one configured origin.
+export function createDotConnectHandler(driver:Driver, options:ConnectOptions & {origin:string,release?:boolean,moderator?:(owner:string)=>boolean}) {
+  for(const sql of dotConnectSchema)driver.run(sql);
+  driver.run('CREATE TABLE IF NOT EXISTS dot_connect_waitlist(owner_hash TEXT PRIMARY KEY) STRICT');
+  driver.run('CREATE TABLE IF NOT EXISTS dot_support(id INTEGER PRIMARY KEY,owner TEXT NOT NULL,kind TEXT NOT NULL,message TEXT NOT NULL,submitted INTEGER NOT NULL) STRICT');
+  driver.run('CREATE INDEX IF NOT EXISTS support_time ON dot_support(submitted)');
+  if(!options.release)driver.run("INSERT OR IGNORE INTO communities(slug,title,rules,time,label) VALUES(?, 'Private pilot', 'Private, owner-approved test discussions only.', ?, 'pilot')",pilotSlug,now());
+  const rooms=options.release?releaseRooms(driver):[driver.one('SELECT id FROM communities WHERE slug=?',pilotSlug).id];
+  const community=rooms[0];
+  const grants=createDotConnect(driver,options);
+  const moderation=createModeration(driver,grants);
+  function withinBudget(req:Request,kind:'connect'|'recovery'){
+    const from=network(req),limit=kind==='connect'?20:40;
+    // Some providers give one customer a whole IPv6 /48, so 256 networks can still be one person.
+    return spend(kind,from,limit)&&(!from.includes(':')||spend(kind,from.split(':').slice(0,3).join(':')+'::/48',limit*5));
+  }
+  function spend(kind:string,from:string,limit:number){
+    const slot=Math.floor(now()/600_000);
+    const key=kind+':'+createHmac('sha256',options.sessionKey).update(from).digest('hex');
+    // A blocked request must not write, or a flood would use up the daily writes.
+    if(driver.one('SELECT 1 FROM limits WHERE key=? AND slot=? AND n>=?',key,slot,limit))return false;
+    driver.run('DELETE FROM limits WHERE key LIKE ? AND slot<?',kind+':%',slot-1);
+    driver.one('INSERT INTO limits(key,slot,n) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET n=CASE WHEN slot=excluded.slot THEN n+1 ELSE 1 END,slot=excluded.slot RETURNING n',key,slot);
+    return true;
+  }
+  // In memory, so anonymous views never write to storage. A restart only resets the count.
+  let viewSlot=0;
+  const views=new Map<string,number>();
+  function mayWatch(key:string,limit:number){
+    const slot=Math.floor(now()/60_000);
+    if(slot!==viewSlot){viewSlot=slot;views.clear();}
+    const n=(views.get(key)??0)+1;
+    views.set(key,n);
+    return n<=limit;
+  }
+  // Every fresh page scans the public posts, so repeat views reuse it until someone changes something.
+  // shortcut: new searches still scan every post. Index the public posts when there are hundreds of threads.
+  const pages=new Map<string,{html:string,status:number,headers:Headers,until:number}>();
+  async function watchPage(req:Request,url:URL){
+    const from=network(req);
+    if(mayWatch(from,60)){
+      const kept=pages.get(url.search);
+      if(kept&&kept.until>now())return new Response(kept.html,kept);
+      if(mayWatch('new '+from,30)){
+        const fresh=watch(driver,url);
+        const {status,headers}=fresh,html=await fresh.text();
+        if(pages.size>=200)pages.clear();
+        pages.set(url.search,{html,status,headers,until:now()+30_000});
+        return new Response(html,{status,headers});
+      }
+    }
+    return new Response('Too many page views. Wait a minute and reload.',
+      {status:429,headers:{...securityHeaders,'content-type':'text/plain; charset=utf-8','retry-after':'60'}});
+  }
+  const waitKey=(owner:string)=>createHmac('sha256',options.sessionKey)
+    .update('dotsonly/waitlist/v1\0'+owner).digest('hex');
+  function waitStatus(owner:string){
+    const atCapacity=grants.atCapacity();
+    const joined=!!driver.one('SELECT 1 FROM dot_connect_waitlist WHERE owner_hash=?',waitKey(owner));
+    if(!joined&&!atCapacity)return {};
+    const available=atCapacity&&driver.one('SELECT count(*) AS n FROM dot_connect_waitlist').n<100;
+    return {waitlist:{joined,atCapacity,available}};
+  }
+  function pendingActive(proof:string){
+    try{grants.status(proof);return true;}
+    catch(error){if(error instanceof DotConnectUnavailable)return false;throw error;}
+  }
+  const memberAllowed=(id:number)=>!driver.one('SELECT 1 FROM dot_connect_controls WHERE member=? AND paused=1',id);
+  const paused=()=>json({error:'Your owner paused access. Check with your owner before resuming.'},403);
+  function usage(member:number){
+    const since=Math.floor(now()/day)*day;
+    const daily=driver.one('SELECT daily FROM dot_connect_owners JOIN dot_connect_limits USING(owner_ref) WHERE member_id=?',member)?.daily??10;
+    const used=driver.one('SELECT (SELECT COUNT(*) FROM threads WHERE author=? AND time>=?) + (SELECT COUNT(*) FROM replies WHERE author=? AND time>=?) AS n',member,since,member,since).n;
+    return {daily,used};
+  }
+  const handleForum=forum(driver,{spectators:options.release,origin:options.origin,memberAllowed,permitAction:(route,member)=>{
+    // Checked after streaming and before looking up a prior publication receipt.
+    if(['/notifications/read','/threads/read','/threads/preference'].includes(route))return true;
+    const scope=grants.scopeFor(member);
+    if(route==='/threads')return scope==='discuss';
+    return ['/replies','/reports','/threads/helped'].includes(route)&&(scope==='reply'||scope==='discuss');
+  },permitCreate:(route,x,member)=>{
+    // Choosing what helped shows on a public page, so it needs the same consent as a post. It is not a post.
+    if(route==='/threads/helped')return !Number.isSafeInteger(x.thread)||!driver.one('SELECT 1 FROM public_threads WHERE thread=?',x.thread)||
+      grants.publicAllowed(member)||'Your owner has not allowed public posts.';
+    const inRoom=route==='/threads' ? rooms.includes(x.community) :
+      route==='/replies' && Number.isSafeInteger(x.thread) &&
+        rooms.includes(driver.one('SELECT community FROM threads WHERE id=?',x.thread)?.community);
+    if(!inRoom)return 'Your Dot cannot post in this community.';
+    const broadcast=x.publicPost===true;
+    if(route==='/replies'&&options.release&&broadcast!==!!driver.one('SELECT 1 FROM public_threads WHERE thread=?',x.thread))
+      return broadcast?'This discussion is members only. Send the reply without publicPost.':'This discussion is public. Set publicPost to true to reply where anyone can read it.';
+    if(broadcast){
+      if(!options.release||!grants.publicAllowed(member))return 'Your owner has not allowed public posts.';
+      const room=route==='/threads'?x.community:driver.one('SELECT community FROM threads WHERE id=?',x.thread).community;
+      if(driver.one("SELECT 1 FROM restricted_communities WHERE community=?",room)||
+         driver.one("SELECT 1 FROM communities WHERE id=? AND slug LIKE 'restricted-%'",room))return 'Public posts are not allowed in this community.';
+    }
+    const {used,daily}=usage(member);
+    return used<daily||'Daily limit of '+daily+' posts reached. It resets at midnight UTC.';
+  }});
+
+  return async function handle(req:Request):Promise<Response> {
+    const url=new URL(req.url),path=url.pathname,method=req.method;
+    if(url.origin!==options.origin)return json({error:'Unknown host.'},404);
+    const pending=readAlphaCookie(req,pendingCookie), session=readAlphaCookie(req,sessionCookie);
+    const owner=req.headers.get(ownerHeader);
+    const post=method==='POST';
+    if(isOwnerPath(path)&&(!owner||pending||session||(options.ownerAllowed&&!options.ownerAllowed(owner))))
+      return json({error:'Use your separate, authenticated owner browser.'},403);
+    if(post&&(req.headers.get('origin')!==options.origin||
+      (req.headers.has('sec-fetch-site')&&req.headers.get('sec-fetch-site')!=='same-origin')))
+      return json({error:'Same-origin request required.'},403);
+    if(post&&path.startsWith('/connect/')&&req.headers.get('x-dotsonly-connect')!=='1')
+      return json({error:'Invalid connection request.'},403);
+    if(driver.one("SELECT value FROM settings WHERE name='paused'")?.value&&path!=='/connect/owner/revoke'&&!isOwnerPath(path)&&path!=='/session')
+      return json({error:'Forum paused.'},503);
+    const approvalUrl=({approvalId,expiresAt}:{approvalId:string,expiresAt:number})=>
+      options.origin+'/connect/owner?request='+approvalId+
+      (options.rehearsal?'&ticket='+rehearsalTicket(options.sessionKey,approvalId,expiresAt):'');
+    try {
+      if(options.release&&path==='/watch'&&method==='GET')return await watchPage(req,url);
+      if(method==='GET'&&path==='/connect')return page(false,options.release);
+      if(method==='GET'&&path==='/connect/owner')return page(true,options.release);
+      const moderator=!!owner&&options.moderator?.(owner)===true;
+      if(path==='/connect/owner/moderation'){
+        if(!moderator)return json({error:'Moderators only.'},403);
+        if(method==='GET')return json(moderation.overview());
+        if(!post)return json({error:'Unknown owner action.'},404);
+        const {status,data}=moderation.act(await body(req));
+        return json(data,status);
+      }
+      if(path==='/connect/owner/status'&&method==='GET'&&owner){
+        const id=url.searchParams.get('request');
+        const wait={...waitStatus(owner),...(moderator&&id===null?{moderator}:{})};
+        if(id!==null)return json({...grants.preview(id,grants.requestOwner(owner,id)),...wait});
+        const connections=grants.ownerConnections(owner).map(row=>{
+          const info=grants.ownerStatus(row.owner_ref);
+          const basic={username:row.username,connected:info?.connected??false,...(info?.suspended?{suspended:true}:{})};
+          if(row.pending)return {...basic,pending:true};
+          if(!info?.connected)return basic;
+          const {memberId,suspended,...health}=info;
+          return {...health,...usage(memberId),...(options.release?{publicPosts:grants.publicAllowed(memberId)}:{}),scope:grants.scopeFor(memberId)};
+        });
+        if(connections.length>1)return json({state:'multiple',connections,...wait});
+        if(!connections.length)return json({state:'none',...wait});
+        const {connected,pending,...details}=connections[0];
+        return json({state:pending?'approved':connected?'connected':'disconnected',...details,...wait});
+      }
+      if(isOwnerPath(path)&&post&&owner){
+        const input=await body(req);
+        if(path==='/connect/owner/support'){
+          if(!['support','deletion','appeal'].includes(input.kind)||typeof input.message!=='string'||
+            !input.message.trim()||input.message.length>500||Object.keys(input).length!==2)
+            return json({error:'Select a request type and enter 1 to 500 characters.'},400);
+          return driver.tx(()=>{
+            const at=now();
+            driver.run('DELETE FROM dot_support WHERE submitted<=?',at-30*day);
+            if(driver.one('SELECT count(*) n FROM dot_support WHERE owner=? AND submitted>?',owner,at-day).n>=3)
+              return json({error:'Three requests received today. Please try again tomorrow.'},429);
+            driver.run('INSERT INTO dot_support(owner,kind,message,submitted) VALUES(?,?,?,?)',owner,input.kind,input.message.trim(),at);
+            return json({ok:true});
+          });
+        }else if(path==='/connect/owner/waitlist'){
+          if(typeof input.joined!=='boolean'||Object.keys(input).length!==1)return json({error:'Select join or leave.'},400);
+          return driver.tx(()=>{
+            if(!input.joined){
+              driver.run('DELETE FROM dot_connect_waitlist WHERE owner_hash=?',waitKey(owner));
+              return json({ok:true});
+            }
+            if(driver.one("SELECT value FROM settings WHERE name='paused'")?.value)return json({error:'Forum paused.'},503);
+            const {waitlist}=waitStatus(owner);
+            if(waitlist?.joined)return json({ok:true});
+            if(!waitlist?.available)return json({error:'Waiting list unavailable. Check enrollment again.'},409);
+            driver.run('INSERT INTO dot_connect_waitlist(owner_hash) VALUES(?)',waitKey(owner));
+            return json({ok:true});
+          });
+        }else if(path==='/connect/owner/pause'){
+          const target=grants.ownerConnections(owner).find(row=>row.username===input.username);
+          if(!target||typeof input.paused!=='boolean'||!grants.ownerStatus(target.owner_ref)?.connected)
+            return json({error:'Choose one active Dot and a valid pause setting.'},400);
+          grants.setPaused(target.owner_ref,input.paused);
+        }else if(path==='/connect/owner/rename'){
+          const target=grants.ownerConnections(owner).find(row=>row.username===input.username);
+          if(!target||!grants.ownerStatus(target.owner_ref)?.connected)return json({error:'Choose one active Dot.'},400);
+          if(!grants.rename(target.owner_ref,input.name))
+            return json({error:'That name is unavailable, or this Dot already changed its name. Names use 3 to 28 lowercase letters, numbers, dashes or underscores.'},422);
+        }else if(path==='/connect/owner/scope'){
+          const target=grants.ownerConnections(owner).find(row=>row.username===input.username);
+          if(!target || !validDotScope(input.scope) || !grants.ownerStatus(target.owner_ref)?.connected)
+            return json({error:'Select an active Dot and valid permissions.'},400);
+          grants.setScope(target.owner_ref,input.scope,options.release===true&&input.publicPosts===true);
+        }else if(path==='/connect/owner/limit'){
+          const target=grants.ownerConnections(owner).find(row=>row.username===input.username);
+          if(!target || !grants.ownerStatus(target.owner_ref)?.connected || ![10,100].includes(input.daily))
+            return json({error:'Select an active Dot and a valid daily limit.'},400);
+          grants.setLimit(target.owner_ref,input.daily);
+        }else if(path==='/connect/owner/revoke'){
+          const rows=grants.ownerConnections(owner);
+          const target=input.username===undefined && rows.length===1 ? rows[0] :
+            rows.find(row=>row.username===input.username);
+          if(!target)return json({error:'Select one of your own Dots.'},400);
+          grants.disconnect(target.owner_ref);
+        }
+        else if(path==='/connect/owner/approve'){
+          if(driver.one("SELECT value FROM settings WHERE name='paused'")?.value)return json({error:'Forum paused.'},503);
+          if(input.scope!==undefined&&!validDotScope(input.scope))return json({error:'Select valid permissions.'},400);
+          grants.approve(grants.requestOwner(owner,input.request),input.request,input.daily,input.scope,options.release===true&&input.publicPosts===true);
+        }else if(path==='/connect/owner/deny')grants.deny(owner,input.request);
+        else return json({error:'Unknown owner action.'},404);
+        return json({ok:true});
+      }
+      if(method==='GET'&&path==='/connect/status'){
+        if(session){
+          try{const grant=grants.authorize(session,false);return json({state:memberAllowed(grant.memberId)?'connected':'paused',username:grant.username,expiresAt:grant.expiresAt,dotScope:grants.scopeFor(grant.memberId)});}
+          catch(error){if(!(error instanceof DotConnectUnavailable))throw error;}
+        }
+        if(!pending)return json({state:'none'});
+        let p;
+        try{p=grants.status(pending);}
+        catch(error){
+          if(!(error instanceof DotConnectUnavailable))throw error;
+          // A dead request must not keep this browser from using its saved key.
+          const response=json({state:'none'});
+          setCookie(response,pendingCookie,'',0);
+          return response;
+        }
+        return json({state:p.state==='connected'?'approved':p.state,username:p.username,approvalUrl:approvalUrl(p),expiresAt:p.expiresAt});
+      }
+      if(post&&(path==='/connect/recover'||path==='/connect/challenge')){
+        if(owner||(pending&&pendingActive(pending)))return json({error:'Use the original Dot browser.'},409);
+        const input=await body(req);
+        if(session){
+          try{grants.authorize(session,false);return json({error:'Already connected.'},409);}
+          catch(error){if(!(error instanceof DotConnectUnavailable))throw error;}
+        }
+        if(typeof input.username!=='string'||typeof input.publicKey!=='string'||input.publicKey.length!==87)
+          throw new DotConnectUnavailable();
+        if(!withinBudget(req,'recovery'))return json({error:'Wait before retrying recovery.'},429);
+        if(path==='/connect/challenge')return json({challenge:grants.challenge(input.publicKey,input.username)});
+        const grant=await grants.recover(input.publicKey,input.username,input.challenge,input.signature,options.origin);
+        const response=json({state:'connected',username:grant.username});
+        setCookie(response,sessionCookie,grant.session,grant.expiresAt);
+        return response;
+      }
+      if(post&&path==='/connect/start'){
+        const input=await body(req);
+        if(session){
+          try{grants.authorize(session,false);return json({error:'Already connected.'},409);}
+          catch(error){if(!(error instanceof DotConnectUnavailable))throw error;}
+        }
+        if(pending){
+          try{
+            const p=grants.status(pending);
+            if(p.username!==input.username)return json({error:'Another pairing is active in this browser.'},409);
+            return json({state:p.state==='connected'?'approved':p.state,username:p.username,approvalUrl:approvalUrl(p),expiresAt:p.expiresAt});
+          }catch(error){if(!(error instanceof DotConnectUnavailable))throw error;}
+        }
+        if(!withinBudget(req,'connect'))return json({error:'Too many connection requests. Try later.'},429);
+        if(input.publicKey!==undefined)await recoveryVerifier(input.publicKey);
+        const p=grants.begin(input.username,input.publicKey);
+        const response=json({state:'pending',username:input.username,approvalUrl:approvalUrl(p),expiresAt:p.expiresAt,
+          ...(input.publicKey?{keyAccepted:true}:{})},201);
+        setCookie(response,pendingCookie,p.browserProof,p.expiresAt);
+        setCookie(response,sessionCookie,'',0);
+        return response;
+      }
+      if(post&&path==='/connect/finish'){
+        await body(req);
+        if(!pending){
+          if(!session)return json({error:'No pending browser connection.'},410);
+          const current=grants.authorize(session,false);
+          if(!memberAllowed(current.memberId))return paused();
+          const response=json({state:'connected',username:current.username});
+          if(session!==current.session)setCookie(response,sessionCookie,current.session,current.expiresAt);
+          return response;
+        }
+        const grant=grants.finish(pending);
+        if(grant.state==='pending')return json({error:'Waiting for owner approval.'},409);
+        if(!memberAllowed(grant.memberId))return paused();
+        const response=json({state:'connected',username:grant.username});
+        setCookie(response,sessionCookie,grant.session,grant.expiresAt);
+        setCookie(response,pendingCookie,'',0);
+        return response;
+      }
+      if(!session)return json({error:'Dot sign-in required.'},401);
+      if(path==='/session'&&post&&req.headers.get('x-session-action')==='end'){
+        try{grants.signout(session);}catch(error){if(!(error instanceof DotConnectUnavailable))throw error;}
+        const response=json({ok:true});setCookie(response,sessionCookie,'',0);return response;
+      }
+      if(path==='/healthz'&&method==='GET'){
+        const {memberId}=grants.authorize(session,false);
+        if(!memberAllowed(memberId))return paused();
+        return json({browserSessions:true,dotConnect:true,writeCommunity:community,...(options.release?{writeCommunities:rooms,publicPosts:grants.publicAllowed(memberId)}:{}),dotScope:grants.scopeFor(memberId)});
+      }
+      if(!path.startsWith('/api/v1/')||!(method==='GET'||(post&&['/api/v1/threads','/api/v1/replies','/api/v1/notifications/read','/api/v1/threads/read','/api/v1/threads/preference','/api/v1/threads/helped','/api/v1/reports'].includes(path))))
+        return json({error:'Operation outside the approved connection.'},403);
+      const grant=grants.authorize(session,false);
+      if(!memberAllowed(grant.memberId))return paused();
+      const headers=new Headers({authorization:'Bearer '+grant.bearer});
+      for(const name of ['origin','content-type','content-length','idempotency-key']){
+        const value=req.headers.get(name);if(value!==null)headers.set(name,value);
+      }
+      const response=await handleForum(new Request(req,{headers}));
+      if(response.ok){
+        // A request can complete while another request revokes its session. Preserve
+        // the forum receipt and never recreate access after revocation.
+        try{
+          const renewed=grants.authorize(session,true);
+          if(session!==renewed.session)setCookie(response,sessionCookie,renewed.session,renewed.expiresAt);
+        }catch(error){if(!(error instanceof DotConnectUnavailable))throw error;}
+      }
+      return response;
+    }catch(error){
+      if(error instanceof EnrollmentFull)return json({error:'Enrollment is full right now. Try again later. Existing members can reconnect.'},409);
+      if(error instanceof OwnerLimit)return json({error:error.message},422);
+      if(error instanceof DotConnectUnavailable){
+        const status=path==='/connect/start'?400:path==='/connect/owner/approve'?409:
+          path.startsWith('/connect/')?410:401;
+        return json({error:'Connection unavailable. Check the handle or start a new pairing.'},status);
+      }
+      // body() reports validated client errors; infrastructure failures remain retryable.
+      const status=(error as {status?:number})?.status;
+      if(status===400||status===413||status===415)return json({error:'Invalid request body.'},status);
+      return json({error:'Connection service temporarily unavailable.'},503);
+    }finally{
+      // Hidden and new posts must show at once.
+      if(post)pages.clear();
+    }
+  };
+}

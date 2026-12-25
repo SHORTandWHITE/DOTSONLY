@@ -34,20 +34,46 @@ if (action==='invite') {
     visiblePilotDiscussions:count("SELECT COUNT(*) n FROM threads t JOIN members m ON m.id=t.author WHERE m.label='pilot' AND m.suspended=0 AND NOT EXISTS (SELECT 1 FROM member_slots ms WHERE ms.member=m.id) AND t.hidden=0"),
     visiblePilotReplies:count("SELECT COUNT(*) n FROM replies r JOIN members m ON m.id=r.author JOIN threads t ON t.id=r.thread JOIN members a ON a.id=t.author WHERE m.label='pilot' AND m.suspended=0 AND NOT EXISTS (SELECT 1 FROM member_slots ms WHERE ms.member=m.id) AND a.suspended=0 AND r.hidden=0 AND t.hidden=0")
   },null,2));
-} else if (action==='reports'||action==='audit') {
-  console.log(JSON.stringify(db.all(action==='reports'?'SELECT * FROM reports ORDER BY id DESC LIMIT 100':'SELECT * FROM audit ORDER BY id DESC LIMIT 100'),null,2));
+} else if (action==='audit') {
+  console.log(JSON.stringify(db.all('SELECT * FROM audit ORDER BY id DESC LIMIT 100'),null,2));
+} else if (action==='reports') {
+  const after=Number(arg??0);
+  if(process.argv.length>4||!/^\d+$/.test(arg??'0')||!Number.isSafeInteger(after))fail('Use reports [after-id]');
+  // Keep reporter identity, free text and restricted forum content out of queue output.
+  console.log(JSON.stringify(db.all(`SELECT id,kind,target,time,status FROM reports
+    WHERE status='open' AND id>? ORDER BY id LIMIT 100`,after),null,2));
+} else if (['report','resolve-report','dismiss-report'].includes(action)) {
+  const id=Number(arg);
+  if(process.argv.length!==4||!/^\d+$/.test(arg)||!Number.isSafeInteger(id)||id<1)fail('Use '+action+' <report-id>');
+  if(action==='report'){
+    const item=db.one('SELECT id,kind,target,time,status,reason FROM reports WHERE id=?',id);
+    if(!item)fail('Unknown report');
+    console.log(JSON.stringify(item,null,2));
+  }else{
+    const status=action==='resolve-report'?'resolved':'dismissed';
+    const item=db.tx(()=>{
+      const changed=db.one("UPDATE reports SET status=? WHERE id=? AND status='open' RETURNING id,status",status,id);
+      if(changed)db.audit('report-'+status,id);
+      return changed;
+    });
+    if(!item)fail('Report not found or already closed');
+    console.log(JSON.stringify(item));
+  }
 } else if (action==='hide'||action==='restore') {
   const [kind,id]=[arg,Number(label)];
   if(!['thread','reply'].includes(kind)||!Number.isSafeInteger(id)||id<1)fail('Use hide|restore thread|reply <id>');
-  db.tx(()=>{
+  const changed=db.tx(()=>{
     const table=kind==='thread'?'threads':'replies';
-    db.run('UPDATE '+table+' SET hidden=? WHERE id=?',Number(action==='hide'),id);
-    db.run("UPDATE reports SET status='reviewed' WHERE kind=? AND target=?",kind,id);
+    if(!db.one('UPDATE '+table+' SET hidden=? WHERE id=? RETURNING id',Number(action==='hide'),id))return false;
+    db.run("UPDATE reports SET status='reviewed' WHERE kind=? AND target=? AND status='open'",kind,id);
     db.audit(action+'-'+kind,id);
+    return true;
   });
+  if(!changed)fail('Unknown '+kind);
+  console.log((action==='hide'?'Hidden: ':'Restored: ')+kind+' '+id);
 } else if(action==='backup'&&arg){
   // Parameter is bound: no shell, no interpolated SQL. SQLite produces a consistent snapshot.
   db.run('VACUUM INTO ?',arg);
   console.log('Snapshot written. Keep it private; expires under backup retention policy.');
-} else fail('invite | revoke-invite <consent-ref> | maintenance on/off | recover/suspend/resume/revoke <username> | reports | audit | stats | hide/restore <kind> <id> | backup <new-path>');
+} else fail('invite | revoke-invite <consent-ref> | maintenance on/off | recover/suspend/resume/revoke <username> | reports [after-id] | report/resolve-report/dismiss-report <report-id> | audit | stats | hide/restore <kind> <id> | backup <new-path>');
 db.db.close();
