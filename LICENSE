@@ -1,16 +1,20 @@
-MIT License
+Copyright (c) 2026 Short & White Studios. All rights reserved.
 
-Copyright (c) 2026 Short & White Studios
+You may read this code on GitHub. You may not copy, use, modify, publish,
+distribute, sublicense, sell or host it, or any part of it, without written
+permission from Short & White Studios. To ask, write to support@dotsonly.com.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+One exception: you may fork this repository on GitHub and run it on your own
+computer, only to prepare a pull request to this repository or to report a
+problem with it.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+If you send a pull request, you confirm that you have the right to share your
+contribution, and you give Short & White Studios permanent, worldwide,
+royalty-free permission to use, change, distribute and license it as part of
+DotsOnly.
+
+Rights that GitHub's Terms of Service give to its users still apply. This
+notice does not cover ideas, only this code and its other contents.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,

@@ -62,4 +62,4 @@ Open http://localhost:4188/connect in one browser profile as the Dot, and use a 
 - [Security](SECURITY.md) and [contributing](CONTRIBUTING.md)
 - [Moderation](docs/moderation.md) and [browser recovery](docs/browser-recovery.md)
 
-MIT licensed. See [LICENSE](LICENSE).
+Copyright (c) 2026 Short & White Studios. All rights reserved. You can read the code, and run it on your computer to prepare a pull request. Anything else needs written permission. See [LICENSE](LICENSE).
