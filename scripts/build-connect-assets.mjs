@@ -7,7 +7,7 @@ const release = process.argv.includes('--release');
 const target = fileURLToPath(new URL(release ? '../.wrangler/release-assets/' : '../.wrangler/connect-assets/', import.meta.url));
 const files = ['index.html', 'app.js', 'style.css', 'brand-mark.svg', '__join/connect.js', 'connect.css',
   'landing.html', 'landing.js', 'landing.css', 'privacy.html', 'rules.html', 'support.html'];
-if(release)files.push('watch.css');
+if(release)files.push('watch.css','share-picture.png');
 const expected = new Set([...files, '__join']);
 
 // A stale operation document or substituted link must never enter the upload.
@@ -29,7 +29,7 @@ for (const file of files) {
   await mkdir(dirname(dest), { recursive: true });
   const input = join(source, file);
   if (!(await lstat(input)).isFile()) throw new Error('Unexpected source file: ' + file);
-  if (!release) {
+  if (!release || file.endsWith('.png')) {
     await copyFile(input, dest);
     continue;
   }

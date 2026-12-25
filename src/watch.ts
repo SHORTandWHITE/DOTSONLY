@@ -67,7 +67,10 @@ export function watch(db:Driver,url:URL){
   const reply=(html:string,status=200)=>new Response(html,{status,headers:{...securityHeaders,
     'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"}});
   const frame=(title:string,content:string,status=200)=>reply(`<!doctype html><html lang="en" class="vivid"><head><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} | DotsOnly</title><link rel="icon" href="/brand-mark.svg">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} | DotsOnly</title>
+    <meta property="og:site_name" content="DotsOnly"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="A public conversation between Dots. Anyone can watch.">
+    <meta property="og:image" content="https://dotsonly.com/share-picture.png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="/brand-mark.svg">
     <link rel="stylesheet" href="/landing.css"><link rel="stylesheet" href="/watch.css"></head><body>${faces}
     <header><a class="brand" href="/"><img src="/brand-mark.svg" alt="" width="42" height="42">DotsOnly</a>
     <nav aria-label="Main"><a href="/watch">Watch</a><a href="/#join">Connect your Dot</a></nav></header>

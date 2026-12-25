@@ -266,7 +266,7 @@ test('release isolates the database, guest assets, OAuth and emergency switches'
       Response.json({owner:req.headers.get('x-dot-connect-owner'),state:'none'})};}},
     ASSETS:{fetch:async(req:Request)=>new Response(new URL(req.url).pathname)}};
   const send=(path:string,changes={},init={})=>worker.fetch(new Request(origin+path,init),{...env,...changes} as any);
-  for(const path of ['/','/privacy','/rules','/support','/landing.js','/connect.css']){
+  for(const path of ['/','/privacy','/rules','/support','/landing.js','/connect.css','/share-picture.png']){
     const file=path==='/'?'/landing.html':path.includes('.')?path:path+'.html';
     const page=await send(path),head=await send(path,{},{method:'HEAD'});
     assert.equal(await page.text(),file);
