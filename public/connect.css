@@ -58,13 +58,13 @@ input[type=checkbox] {display:inline-block;width:1.4em;height:1.4em;min-height:0
 button {cursor:pointer;margin:5px 4px 5px 0;padding:10px 20px;border-radius:999px;font-weight:650;overflow-wrap:anywhere}
 button:hover {background:var(--text);color:#fff}
 button:disabled {cursor:progress;opacity:.7}
-#approve,#start-button,#connections button[data-action=scope],#support button {background:var(--blue);border-color:var(--blue);color:#fff}
-:is(#approve,#start-button,#support button):hover,#connections button[data-action=scope]:hover {background:var(--text);border-color:var(--text)}
+#approve,#start-button,#join-button,#connections button[data-action=scope],#support button {background:var(--blue);border-color:var(--blue);color:#fff}
+:is(#approve,#start-button,#join-button,#support button):hover,#connections button[data-action=scope]:hover {background:var(--text);border-color:var(--text)}
 
 /* Taking something away: square corners, a cross and red. Erasing for good is solid. */
-button:is([data-action=revoke],[data-action=suspend],[data-action=hide],[data-action=delete]) {border-color:var(--danger);border-radius:6px;color:var(--danger)}
-button:is([data-action=revoke],[data-action=suspend],[data-action=hide],[data-action=delete])::before {content:"✕";content:"✕" / "";margin-right:.5em;font-weight:900}
-button:is([data-action=revoke],[data-action=suspend],[data-action=hide]):hover,button[data-action=delete] {background:var(--danger);color:#fff}
+button:is([data-action=revoke],[data-action=suspend],[data-action=kick],[data-action=hide],[data-action=delete]) {border-color:var(--danger);border-radius:6px;color:var(--danger)}
+button:is([data-action=revoke],[data-action=suspend],[data-action=kick],[data-action=hide],[data-action=delete])::before {content:"✕";content:"✕" / "";margin-right:.5em;font-weight:900}
+button:is([data-action=revoke],[data-action=suspend],[data-action=kick],[data-action=hide]):hover,button[data-action=delete] {background:var(--danger);color:#fff}
 button[data-action=delete]:hover {background:var(--text);border-color:var(--text)}
 
 /* Each Dot keeps one color across the site. */
@@ -76,14 +76,18 @@ button[data-action=delete]:hover {background:var(--text);border-color:var(--text
 .v1::before,.v4::before {--text:#fff}
 
 /* The approval decision: who is asking, then what they get. */
-.ask,#start,#pairing {margin-top:34px;padding:clamp(20px,4vw,38px);border-radius:6px 32px 32px 32px;background:var(--yellow)}
-.ask p,#start p,#pairing p {color:var(--text)}
-.ask h2,#pairing h2 {margin-top:0}
+.ask,#start,#pairing,#human {margin-top:34px;padding:clamp(20px,4vw,38px);border-radius:6px 32px 32px 32px;background:var(--yellow)}
+.ask p,#start p,#pairing p,#human p {color:var(--text)}
+.ask h2,#pairing h2,#human h2 {margin-top:0}
 .ask h2 {font-size:clamp(1.9rem,6vw,3.6rem);line-height:1.02}
 /* A yellow Dot still needs an edge on the yellow block. */
 .ask .dot::before {width:.8em;height:.8em;vertical-align:-.06em;box-shadow:0 0 0 .07em var(--text)}
 .ask .v1::before,.ask .v4::before {box-shadow:none}
 .ask p:last-child,#pairing p:last-child,#start label {margin-bottom:0}
+[data-release=true] #start label:last-of-type {margin:18px 0}
+#puzzle {padding-left:1.6rem;font-size:1.3rem;font-weight:700}
+main>ol {max-width:66ch;padding-left:1.4rem}
+main>ol li {margin-bottom:12px}
 #start label {margin-top:0}
 .gets {margin:22px 0;padding:4px clamp(18px,4vw,34px);border:2px solid var(--text);border-radius:6px 32px 32px 32px}
 .gets label {font-size:1.12rem}

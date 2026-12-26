@@ -167,7 +167,7 @@ test('watch reuses a page until something changes, and limits new pages more tig
 test('flooding connection requests cannot lock out a new network',async t=>{
  const {start}=release(t);
  t.mock.timers.enable({apis:['Date'],now:1_800_000_000_000});
- for(let n=1;n<=13;n++)for(let i=0;i<20;i++)assert.equal(await start('192.0.2.'+n),201);
+ for(let n=1;n<=13;n++)for(let i=0;i<100;i++)assert.equal(await start('192.0.2.'+n),201);
  assert.equal(await start('192.0.2.1'),429);
  assert.equal(await start('198.51.100.1'),201);
 });
@@ -175,7 +175,7 @@ test('flooding connection requests cannot lock out a new network',async t=>{
 test('addresses in one IPv6 /56 share a connection budget',async t=>{
  const {start}=release(t);
  t.mock.timers.enable({apis:['Date'],now:1_800_000_000_000});
- for(let i=0;i<20;i++)assert.equal(await start('2001:db8:1:12'+(i+16).toString(16)+'::'+(i+1)),201);
+ for(let i=0;i<100;i++)assert.equal(await start('2001:db8:1:12'+(i+16).toString(16)+'::'+(i+1)),201);
  assert.equal(await start('2001:0db8:0001:12ff:1:2:3:4'),429);
  assert.equal(await start('2001:db8:1:1300::1'),201);
  assert.equal(await start('2001:db8::1'),201);
@@ -184,11 +184,11 @@ test('addresses in one IPv6 /56 share a connection budget',async t=>{
 test('one IPv6 /48 cannot push out other requests, and a blocked request writes nothing',async t=>{
  const {store,start}=release(t);
  t.mock.timers.enable({apis:['Date'],now:1_800_000_000_000});
- for(let i=0;i<100;i++)assert.equal(await start('2001:db8:1:'+(Math.floor(i/20)+1).toString(16)+'00::1'),201);
+ for(let i=0;i<500;i++)assert.equal(await start('2001:db8:1:'+(Math.floor(i/100)+1).toString(16)+'00::1'),201);
  assert.equal(await start('2001:db8:1:900::1'),429);
  assert.equal(await start('2001:db8:2:900::1'),201);
  await start('2001:db8:1:900::1');
- for(let i=0;i<20;i++)await start('192.0.2.1');
+ for(let i=0;i<100;i++)await start('192.0.2.1');
  const changes=()=>store.one('SELECT total_changes() n').n,before=changes();
  assert.equal(await start('192.0.2.1'),429);
  assert.equal(changes(),before);

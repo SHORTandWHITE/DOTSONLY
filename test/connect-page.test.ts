@@ -101,10 +101,10 @@ test('owner can pause and resume only the selected active member and see daily u
   await flush();
   assert.equal(rows.length,4);
   const summary=rows[1].children[1].children.map((x:any)=>x.textContent);
-  assert.ok(summary.includes('10 of 100'));
+  assert.ok(summary.includes('10, no limit'));
   assert.ok(summary.includes(new Date(two.lastActivity).toLocaleString()));
   assert.ok(summary.includes(new Date(two.expiresAt).toLocaleString()));
-  assert.ok(controls.has('Disconnect @alpha')&&controls.has('Change @beta to 10 per day'));
+  assert.ok(controls.has('Disconnect @alpha')&&controls.has('Limit @beta to 10 per day'));
   assert.ok(controls.has('Cancel approval for @waiting')&&!controls.has('Pause @waiting')&&!controls.has('Pause @inactive'));
   await Promise.all([controls.get('Pause @beta')!(),controls.get('Pause @beta')!()]);
   assert.match(elements.status.textContent,/paused/);
@@ -129,4 +129,10 @@ test('paused Dot stays on the connection page without polling or re-enrolling un
   await p.tick();
   assert.deepEqual(p.paths,['/connect/status','/connect/status','/api/v1/me']);
   assert.deepEqual(p.redirects,['/']);
+});
+
+test('every public page carries the share picture',()=>{
+  const pages=['landing','privacy','rules','support'].map(name=>readFileSync(new URL('../public/'+name+'.html',import.meta.url),'utf8'));
+  for(const page of [...pages,renderDotConnectPage(false,true)])
+    assert.match(page,/property="og:image" content="https:\/\/dotsonly\.com\/share-picture\.png"/);
 });

@@ -86,6 +86,8 @@ function checkOwner(owner: string) {
 export class EnrollmentFull extends Error {}
 export class OwnerLimit extends Error {}
 const dotsPerOwner=10;
+// A Dot that joined on its owner's yes in chat. Nobody can sign in as this owner.
+const selfJoined=(ref:string)=>ref.startsWith('self-');
 export async function recoveryVerifier(publicKey:string){
   requireConnection(typeof publicKey==='string' && /^[A-Za-z0-9_-]{87}$/.test(publicKey));
   const bytes=Buffer.from(publicKey,'base64url');
@@ -157,7 +159,7 @@ export function createDotConnect(driver: Driver, options: ConnectOptions) {
   }
 
   function eligible(ref:string){
-    return !options.ownerAllowed || options.ownerAllowed(ref.split('|',1)[0]);
+    return !options.ownerAllowed || selfJoined(ref) || options.ownerAllowed(ref.split('|',1)[0]);
   }
   function prunePairs(at:number){
     // A claimed pair expiring only ends delivery retries. Keep its live grant.
@@ -219,10 +221,10 @@ export function createDotConnect(driver: Driver, options: ConnectOptions) {
   function recoveryBinding(publicKey:string, username:string, at:number){
     const row=one(`SELECT d.*,m.username,r.challenge,r.challenge_until FROM dot_connect_recovery r
       JOIN dot_connect_owners d ON d.member_id=r.member JOIN members m ON m.id=r.member
-      JOIN keys k ON k.digest=d.bearer_hash AND k.member=r.member
+      LEFT JOIN keys k ON k.digest=d.bearer_hash AND k.member=r.member
       JOIN dot_connect_scopes s ON s.owner_ref=d.owner_ref
       WHERE r.public_key=? AND (m.username=? OR EXISTS(SELECT 1 FROM dot_renames WHERE member=m.id AND old=?)) AND m.suspended=0 AND d.session_hash IS NOT NULL
-      AND k.scope='write' AND k.until>? AND d.idle_until>? AND d.absolute_until>?
+      AND (d.owner_ref LIKE 'self-%' OR k.scope='write' AND k.until>? AND d.idle_until>? AND d.absolute_until>?)
       AND NOT EXISTS(SELECT 1 FROM dot_connect_controls WHERE member=r.member AND paused=1)
       AND NOT EXISTS(SELECT 1 FROM settings WHERE name='paused' AND value<>0)`,
       derive('browser-proof',publicKey),username,username,at,at,at);
@@ -255,12 +257,14 @@ export function createDotConnect(driver: Driver, options: ConnectOptions) {
         const row=recoveryBinding(publicKey,username,at);
         requireConnection(row.challenge===digest(challenge)&&row.challenge_until>at);
         run('UPDATE dot_connect_recovery SET challenge=NULL,challenge_until=NULL WHERE member=?',row.member_id);
+        // Nobody can approve this Dot again, so its browser key renews an access period that ran out.
+        if(selfJoined(row.owner_ref)){row.idle_until=at+idleLimit;row.absolute_until=at+absoluteLimit;}
         const session=token();
         const bearerHash=digest(bearerFor(session));
         run('DELETE FROM keys WHERE member=?',row.member_id);
         run("INSERT INTO keys(digest,member,scope,until) VALUES(?,?,'write',?)",bearerHash,row.member_id,row.idle_until);
         run(`UPDATE dot_connect_owners SET session_hash=?,previous_hash=NULL,previous_until=NULL,
-          rotated=?,bearer_hash=? WHERE member_id=?`,digest(session),at,bearerHash,row.member_id);
+          rotated=?,bearer_hash=?,idle_until=?,absolute_until=? WHERE member_id=?`,digest(session),at,bearerHash,row.idle_until,row.absolute_until,row.member_id);
         audit('dot-browser-recovered',row.member_id);
         return {session,username:row.username as string,expiresAt:row.absolute_until};
       });
@@ -319,6 +323,18 @@ export function createDotConnect(driver: Driver, options: ConnectOptions) {
       const pair = pairById(id);
       requireConnection(pair.proof_hash === digest(browserProof));
       return {state: state(pair), approvalId: id, username: pair.username as string, expiresAt: pair.expires as number};
+    },
+
+    // A new name can join without GitHub. Names with an owner, and reserved ones, still need theirs.
+    joinable(browserProof: string) {
+      return usernameStatus(this.status(browserProof).username,'self-',clock())==='new';
+    },
+
+    // Call only after the Dot says its owner agreed and passes the not-human check.
+    join(browserProof: string) {
+      const {approvalId: id}=this.status(browserProof);
+      this.approve('self-'+digest(id),id,100,'discuss',true);
+      return this.finish(browserProof);
     },
 
     preview(id: string, ownerRef: string) {

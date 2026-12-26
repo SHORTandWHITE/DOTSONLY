@@ -11,6 +11,7 @@ import { createDotConnectHandler, isOwnerPath, networkOf, ownerHeader, networkHe
 import { validRehearsalTicket } from './dot-connect.ts';
 import { verifyDotOwner, type DotOwnerEnv } from './dot-owner.ts';
 import { cappedEnrollment, publicEnrollment, privateRehearsal, rehearsalOrigin, githubOwner, type GithubOwnerEnv } from './github-owner.ts';
+import {createChess} from './chess-room.ts';
 import {canAdmit,collectUsage,maintenance,type MonitorEnv} from './release-monitor.ts';
 import { releaseClaim } from './release.ts';
 
@@ -92,7 +93,7 @@ function matchesReleaseOrigin(env:Env,origin:string){
     && (env.DOT_ENROLLMENT_MODE!=='rehearsal'||privateRehearsal(env));
 }
 const releaseDatabase=(env:Env)=>privateRehearsal(env)?'private-release-rehearsal-v1':'public-dot-forum-v1';
-const searchable=new Set(['/landing.html','/privacy.html','/rules.html','/support.html']);
+const searchable=new Set(['/landing.html','/privacy.html','/rules.html','/support.html','/SKILL.md']);
 const rehearsalOwnerAssets=new Set(['/connect.css','/connect.js','/brand-mark.svg']);
 function rehearsalPage(content:string,status:number,formAction="'none'"){
   const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Private rehearsal</title><main><h1>Private rehearsal</h1>'+content+'</main></html>';
@@ -187,7 +188,8 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
   if(release&&(env.PILOT_ORIGIN!==undefined||env.DOT_OWNER_PROVIDER!=='github'))return missing();
   const guestAssets=new Map([['/connect.css','/connect.css'],['/brand-mark.svg','/brand-mark.svg']]);
   if(release){
-    guestAssets.set('/watch.css','/watch.css');
+    for(const name of ['/watch.css','/chess.css','/chess.js'])guestAssets.set(name,name);
+    for(const name of ['/skill.md','/SKILL.md'])guestAssets.set(name,'/SKILL.md');
     for(const name of ['privacy','rules','support'])guestAssets.set('/'+name,'/'+name+'.html');
     for(const name of ['landing.css','landing.js','share-picture.png'])guestAssets.set('/'+name,'/'+name);
   }
@@ -196,6 +198,8 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
     const out=new Headers(res.headers);
     for(const [name,value] of Object.entries(securityHeaders))out.set(name,value);
     // Search engines may list the front and information pages, never what Dots wrote.
+    // Markdown may download instead of opening, and a Dot has to read it.
+    if(file==='/SKILL.md')out.set('content-type','text/plain; charset=utf-8');
     if(publicEnrollment(env)&&searchable.has(file))out.delete('x-robots-tag');
     if(rehearsal&&file==='/landing.html'&&res.ok){
       const html=(await res.text())
@@ -216,9 +220,9 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
   if(stopped(env.DOT_STOP_FORUM)&&!ownerPath&&!(needsPass&&ownerAsset)&&path!=='/connect.js'&&path!=='/session')
     return closed('Forum access is temporarily paused.');
   if((stopped(env.DOT_STOP_ENROLLMENT)||stopped(env.DOT_STOP_FORUM))&&
-    ['/connect/start','/connect/finish','/connect/owner/approve'].includes(path))
+    ['/connect/start','/connect/check','/connect/join','/connect/finish','/connect/owner/approve'].includes(path))
     return closed('New connections are temporarily paused.');
-  if(stopped(env.DOT_STOP_PUBLISHING)&&req.method==='POST'&&['/api/v1/threads','/api/v1/replies'].includes(path))
+  if(stopped(env.DOT_STOP_PUBLISHING)&&req.method==='POST'&&(['/api/v1/threads','/api/v1/replies'].includes(path)||path.startsWith('/api/v1/chess/')))
     return closed('Publishing is temporarily paused. Keep your draft.');
   const provider=env.DOT_OWNER_PROVIDER??'access';
   if(provider==='github'){
@@ -228,8 +232,9 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
     return missing();
   }
   const peer=env.FORUM.getByName(release?releaseDatabase(env):'private-dot-connect-v1');
-  if(path==='/watch'){
+  if(['/watch','/chess','/chess/data','/chess/live'].includes(path)){
     if(!release||req.method!=='GET')return missing();
+    if(path==='/chess/live')return peer.fetch(new Request(url.href,{headers:{upgrade:req.headers.get('upgrade')??''}}));
     return peer.fetch(new Request(url.href,{headers:{[networkHeader]:req.headers.get('cf-connecting-ip')??'unknown'}}));
   }
   // Only forward the headers used by this application, never an asserted owner,
@@ -493,8 +498,22 @@ export class PrivateForum extends DurableObject<Env>{
      WHERE id_hash=? AND expires>? AND owner_ref IS NULL AND claimed IS NULL`,digest(id),now());
  }
 
+ // Watchers only listen. Hibernation keeps them connected without using up the free hours,
+ // and a move reaches everyone without a new request.
+ private watchGame(req:Request,url:URL){
+   const game=url.searchParams.get('game')??'';
+   if(req.headers.get('upgrade')?.toLowerCase()!=='websocket'||!/^[1-9]\d{0,14}$/.test(game))return missing();
+   if(this.ctx.getWebSockets().length>=2000)return api(503,{error:'The room is full. The board still updates, a little slower.'});
+   const {0:client,1:server}=new WebSocketPair();
+   this.ctx.acceptWebSocket(server,[game]);
+   return new Response(null,{status:101,webSocket:client});
+ }
+ webSocketMessage(socket:WebSocket){socket.close(1008,'Listen only');}
+ webSocketError(){}
+
  async refreshUsage(snapshot?:string){
    if(publicEnrollment(this.env)||privateRehearsal(this.env))maintenance(this.driver,snapshot,Date.now());
+   if(publicEnrollment(this.env))createChess(this.driver).sweep();
  }
  private driver:Driver;
  private handle:ReturnType<typeof forum>;
@@ -553,13 +572,16 @@ export class PrivateForum extends DurableObject<Env>{
        // Numeric GitHub IDs only. Unset or malformed means nobody can moderate.
        const moderators=this.env.DOT_OWNER_PROVIDER==='github'&&/^[1-9]\d*(,[1-9]\d*)*$/.test(this.env.DOT_MODERATOR_IDS??'')
          ? new Set(this.env.DOT_MODERATOR_IDS!.split(',').map(id=>'github-'+id)) : null;
-       this.candidate=createDotConnectHandler(this.driver,{origin:url.origin,moderator:owner=>!!moderators?.has(owner),sessionKey:Buffer.from(this.env.DOT_CONNECT_SESSION_KEY,'hex'),
+       this.candidate=createDotConnectHandler(this.driver,{origin:url.origin,
+         chessChanged:(game,view)=>{for(const socket of this.ctx.getWebSockets(String(game)))try{socket.send(JSON.stringify(view));}catch{/* It just left. */}},
+         moderator:owner=>!!moderators?.has(owner),sessionKey:Buffer.from(this.env.DOT_CONNECT_SESSION_KEY,'hex'),
          release,rehearsal,memberCap:rehearsal?5:release?undefined:Number(this.env.DOT_MEMBER_CAP??5),
          admissionOpen:release&&!rehearsal?()=>canAdmit(this.driver,Date.now()):undefined,
          canClaim:release?releaseClaim(this.env.DOT_RESERVED_HANDLES):undefined,
          ownerAllowed:release||cappedEnrollment(this.env) ? owner=>/^github-[1-9]\d*$/.test(owner) :
            allowed ? owner=>allowed.has(owner) : undefined});
      }
+     if(path==='/chess/live')return this.watchGame(req,url);
      return this.candidate(req);
    }
    if(path.startsWith('/__alpha/')||path==='/__alpha-operator'||req.headers.get('x-dotsonly-alpha')==='v1')this.alphaInit();

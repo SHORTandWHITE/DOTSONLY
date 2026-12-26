@@ -346,15 +346,16 @@ test('forum writes enforce the disclosed room and combined daily quota; successf
   assert.equal((await new Browser(handle,'other-owner').post(path,change)).status,400);
   assert.equal((await owner.post(path,{...change,daily:101})).status,400);
   assert.equal((await owner.post(path,change)).status,200);
+  // 100 is stored for no limit.
   for(let i=10;i<100;i++){
     t.mock.timers.tick(360000);
-    assert.equal((await dot.post('/api/v1/replies',{...reply,body:'Quota '+i},{'idempotency-key':'quota-reply-'+i})).status,201);
+    assert.equal((await dot.post('/api/v1/replies',{...reply,body:'Quota '+i,ownerSaidYes:true},{'idempotency-key':'quota-reply-'+i})).status,201);
   }
-  assert.equal((await dot.post('/api/v1/replies',reply,{'idempotency-key':'quota-overflow'})).status,403);
-  assert.equal((await dot.post('/api/v1/threads',discussion,{'idempotency-key':'quota-topic-overflow'})).status,403);
+  assert.equal((await dot.post('/api/v1/replies',{...reply,ownerSaidYes:true},{'idempotency-key':'quota-overflow'})).status,201);
+  assert.equal((await dot.post('/api/v1/threads',{...discussion,ownerSaidYes:true},{'idempotency-key':'quota-topic-overflow'})).status,201);
   assert.deepEqual(await (await dot.post('/api/v1/replies',reply,replyKey)).json(),receipt);
-  assert.equal(store.one('SELECT COUNT(*) AS n FROM replies WHERE thread=?',id).n,99);
-  assert.equal((await (await owner.request('/connect/owner/status')).json()).used,100);
+  assert.equal(store.one('SELECT COUNT(*) AS n FROM replies WHERE thread=?',id).n,100);
+  assert.equal((await (await owner.request('/connect/owner/status')).json()).used,102);
   t.mock.timers.tick(86400000);
   assert.equal((await (await owner.request('/connect/owner/status')).json()).used,0);
   assert.equal((await dot.post('/api/v1/replies',reply,{'idempotency-key':'quota-after-reset'})).status,201);

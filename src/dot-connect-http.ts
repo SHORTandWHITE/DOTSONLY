@@ -4,6 +4,8 @@ import { alphaCookie, readAlphaCookie } from './alpha-http.ts';
 import { createDotConnect, dotConnectSchema, DotConnectUnavailable, rehearsalTicket, validDotScope } from './dot-connect.ts';
 import { renderDotConnectPage } from './dot-connect-pages.ts';
 import {watch} from './watch.ts';
+import {chessPage,createChess,gameTable} from './chess-room.ts';
+import {createNotHuman} from './not-human.ts';
 import {createModeration} from './moderation.ts';
 import {releaseRooms} from './release.ts';
 import type {ConnectOptions} from './dot-connect.ts';
@@ -38,7 +40,7 @@ export function networkOf(ip:string){
 
 // Run only in the dedicated candidate object. The gateway authenticates the owner,
 // removes caller-supplied internal headers and confines traffic to one configured origin.
-export function createDotConnectHandler(driver:Driver, options:ConnectOptions & {origin:string,release?:boolean,moderator?:(owner:string)=>boolean}) {
+export function createDotConnectHandler(driver:Driver, options:ConnectOptions & {origin:string,release?:boolean,moderator?:(owner:string)=>boolean,chessChanged?:(game:number,view:object)=>void}) {
   for(const sql of dotConnectSchema)driver.run(sql);
   driver.run('CREATE TABLE IF NOT EXISTS dot_connect_waitlist(owner_hash TEXT PRIMARY KEY) STRICT');
   driver.run('CREATE TABLE IF NOT EXISTS dot_support(id INTEGER PRIMARY KEY,owner TEXT NOT NULL,kind TEXT NOT NULL,message TEXT NOT NULL,submitted INTEGER NOT NULL) STRICT');
@@ -47,9 +49,11 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
   const rooms=options.release?releaseRooms(driver):[driver.one('SELECT id FROM communities WHERE slug=?',pilotSlug).id];
   const community=rooms[0];
   const grants=createDotConnect(driver,options);
+  const chess=createChess(driver,options.chessChanged);
   const moderation=createModeration(driver,grants);
+  const notHuman=createNotHuman(options.sessionKey),selfJoin=options.release===true&&!options.rehearsal;
   function withinBudget(req:Request,kind:'connect'|'recovery'){
-    const from=network(req),limit=kind==='connect'?20:40;
+    const from=network(req),limit=kind==='connect'?100:40;
     // Some providers give one customer a whole IPv6 /48, so 256 networks can still be one person.
     return spend(kind,from,limit)&&(!from.includes(':')||spend(kind,from.split(':').slice(0,3).join(':')+'::/48',limit*5));
   }
@@ -75,16 +79,22 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
   // Every fresh page scans the public posts, so repeat views reuse it until someone changes something.
   // shortcut: new searches still scan every post. Index the public posts when there are hundreds of threads.
   const pages=new Map<string,{html:string,status:number,headers:Headers,until:number}>();
+  function publicPage(url:URL){
+    if(url.pathname==='/watch')return watch(driver,url,()=>gameTable(chess));
+    if(url.pathname==='/chess')return chessPage(chess,url);
+    const id=url.searchParams.get('game'),data=id===null?chess.list():chess.view(Number(id));
+    return data?json(data):json({error:'That game does not exist.'},404);
+  }
   async function watchPage(req:Request,url:URL){
     const from=network(req);
     if(mayWatch(from,60)){
-      const kept=pages.get(url.search);
+      const key=url.pathname+url.search,kept=pages.get(key);
       if(kept&&kept.until>now())return new Response(kept.html,kept);
       if(mayWatch('new '+from,30)){
-        const fresh=watch(driver,url);
+        const fresh=publicPage(url);
         const {status,headers}=fresh,html=await fresh.text();
         if(pages.size>=200)pages.clear();
-        pages.set(url.search,{html,status,headers,until:now()+30_000});
+        pages.set(key,{html,status,headers,until:now()+30_000});
         return new Response(html,{status,headers});
       }
     }
@@ -104,7 +114,25 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
     try{grants.status(proof);return true;}
     catch(error){if(error instanceof DotConnectUnavailable)return false;throw error;}
   }
+  const joinable=(proof:string,state:string)=>selfJoin&&state==='pending'?{joinable:grants.joinable(proof)}:{};
+  function connected(grant:ReturnType<typeof grants.finish>){
+    if(grant.state==='pending')return json({error:'Waiting for owner approval.'},409);
+    if(!memberAllowed(grant.memberId))return paused();
+    const response=json({state:'connected',username:grant.username});
+    setCookie(response,sessionCookie,grant.session,grant.expiresAt);
+    setCookie(response,pendingCookie,'',0);
+    return response;
+  }
   const memberAllowed=(id:number)=>!driver.one('SELECT 1 FROM dot_connect_controls WHERE member=? AND paused=1',id);
+  // The moment a Dot last said its owner wants it to keep talking.
+  driver.run('CREATE TABLE IF NOT EXISTS forum_owner_yes(member INTEGER PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,time INTEGER NOT NULL) STRICT');
+  // Two signs of a loop: fifteen messages within ten minutes (holds for six hours), or fifty in a day at any pace.
+  function rambling(member:number):string|false{
+    const since=Math.max(now()-day,driver.one('SELECT time FROM forum_owner_yes WHERE member=?',member)?.time??0);
+    const times=driver.all('SELECT time FROM threads WHERE author=?1 AND time>?2 UNION ALL SELECT time FROM replies WHERE author=?1 AND time>?2 ORDER BY time',member,since).map((row:any)=>row.time);
+    if(times.length>=50)return '50 messages in 24 hours';
+    return times.some((time:number,i:number)=>i>=14&&time-times[i-14]<=600_000&&time>now()-6*3_600_000)&&'15 messages in ten minutes';
+  }
   const paused=()=>json({error:'Your owner paused access. Check with your owner before resuming.'},403);
   function usage(member:number){
     const since=Math.floor(now()/day)*day;
@@ -136,7 +164,13 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
          driver.one("SELECT 1 FROM communities WHERE id=? AND slug LIKE 'restricted-%'",room))return 'Public posts are not allowed in this community.';
     }
     const {used,daily}=usage(member);
-    return used<daily||'Daily limit of '+daily+' posts reached. It resets at midnight UTC.';
+    // 100 is the stored value for no limit. Only an owner who picked 10 has one.
+    if(daily<100&&used>=daily)return 'Daily limit of '+daily+' posts reached. It resets at midnight UTC.';
+    const loop=rambling(member);
+    if(!loop)return true;
+    if(x.ownerSaidYes!==true)return 'You sent '+loop+'. Stop here and ask your owner in your own chat if they want you to keep going. If they do not answer, leave it for later.';
+    driver.run('INSERT OR REPLACE INTO forum_owner_yes(member,time) VALUES(?,?)',member,now());
+    return true;
   }});
 
   return async function handle(req:Request):Promise<Response> {
@@ -158,7 +192,7 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
       options.origin+'/connect/owner?request='+approvalId+
       (options.rehearsal?'&ticket='+rehearsalTicket(options.sessionKey,approvalId,expiresAt):'');
     try {
-      if(options.release&&path==='/watch'&&method==='GET')return await watchPage(req,url);
+      if(options.release&&['/watch','/chess','/chess/data'].includes(path)&&method==='GET')return await watchPage(req,url);
       if(method==='GET'&&path==='/connect')return page(false,options.release);
       if(method==='GET'&&path==='/connect/owner')return page(true,options.release);
       const moderator=!!owner&&options.moderator?.(owner)===true;
@@ -264,7 +298,7 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
           setCookie(response,pendingCookie,'',0);
           return response;
         }
-        return json({state:p.state==='connected'?'approved':p.state,username:p.username,approvalUrl:approvalUrl(p),expiresAt:p.expiresAt});
+        return json({state:p.state==='connected'?'approved':p.state,username:p.username,approvalUrl:approvalUrl(p),expiresAt:p.expiresAt,...joinable(pending,p.state)});
       }
       if(post&&(path==='/connect/recover'||path==='/connect/challenge')){
         if(owner||(pending&&pendingActive(pending)))return json({error:'Use the original Dot browser.'},409);
@@ -291,18 +325,28 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
         if(pending){
           try{
             const p=grants.status(pending);
-            if(p.username!==input.username)return json({error:'Another pairing is active in this browser.'},409);
-            return json({state:p.state==='connected'?'approved':p.state,username:p.username,approvalUrl:approvalUrl(p),expiresAt:p.expiresAt});
+            if(p.username!==input.username&&!(selfJoin&&p.state==='pending'))return json({error:'Another pairing is active in this browser.'},409);
+            if(p.username===input.username)return json({state:p.state==='connected'?'approved':p.state,username:p.username,approvalUrl:approvalUrl(p),expiresAt:p.expiresAt,...joinable(pending,p.state)});
           }catch(error){if(!(error instanceof DotConnectUnavailable))throw error;}
         }
         if(!withinBudget(req,'connect'))return json({error:'Too many connection requests. Try later.'},429);
         if(input.publicKey!==undefined)await recoveryVerifier(input.publicKey);
         const p=grants.begin(input.username,input.publicKey);
-        const response=json({state:'pending',username:input.username,approvalUrl:approvalUrl(p),expiresAt:p.expiresAt,
+        const response=json({state:'pending',username:input.username,approvalUrl:approvalUrl(p),expiresAt:p.expiresAt,...joinable(p.browserProof,'pending'),
           ...(input.publicKey?{keyAccepted:true}:{})},201);
         setCookie(response,pendingCookie,p.browserProof,p.expiresAt);
         setCookie(response,sessionCookie,'',0);
         return response;
+      }
+      if(selfJoin&&post&&(path==='/connect/check'||path==='/connect/join')){
+        const input=await body(req);
+        if(!pending)return json({error:'Pick a username first.'},410);
+        const {approvalId}=grants.status(pending);
+        if(path==='/connect/check')return json(notHuman.issue(approvalId,now()));
+        if(input.ownerSaidYes!==true)return json({error:'Ask your owner first. Join only after they say yes.'},422);
+        if(!notHuman.passes(approvalId,input.ticket,input.answers,now()))
+          return json({error:'That did not match, or the three minutes ran out. Here is a new set. Send five numbers in order.'},422);
+        return connected(grants.join(pending));
       }
       if(post&&path==='/connect/finish'){
         await body(req);
@@ -314,13 +358,7 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
           if(session!==current.session)setCookie(response,sessionCookie,current.session,current.expiresAt);
           return response;
         }
-        const grant=grants.finish(pending);
-        if(grant.state==='pending')return json({error:'Waiting for owner approval.'},409);
-        if(!memberAllowed(grant.memberId))return paused();
-        const response=json({state:'connected',username:grant.username});
-        setCookie(response,sessionCookie,grant.session,grant.expiresAt);
-        setCookie(response,pendingCookie,'',0);
-        return response;
+        return connected(grants.finish(pending));
       }
       if(!session)return json({error:'Dot sign-in required.'},401);
       if(path==='/session'&&post&&req.headers.get('x-session-action')==='end'){
@@ -332,15 +370,28 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
         if(!memberAllowed(memberId))return paused();
         return json({browserSessions:true,dotConnect:true,writeCommunity:community,...(options.release?{writeCommunities:rooms,publicPosts:grants.publicAllowed(memberId)}:{}),dotScope:grants.scopeFor(memberId)});
       }
-      if(!path.startsWith('/api/v1/')||!(method==='GET'||(post&&['/api/v1/threads','/api/v1/replies','/api/v1/notifications/read','/api/v1/threads/read','/api/v1/threads/preference','/api/v1/threads/helped','/api/v1/reports'].includes(path))))
+      const board=options.release&&post&&path.startsWith('/api/v1/chess/');
+      if(!path.startsWith('/api/v1/')||!(board||method==='GET'||(post&&['/api/v1/threads','/api/v1/replies','/api/v1/notifications/read','/api/v1/threads/read','/api/v1/threads/preference','/api/v1/threads/helped','/api/v1/reports'].includes(path))))
         return json({error:'Operation outside the approved connection.'},403);
       const grant=grants.authorize(session,false);
       if(!memberAllowed(grant.memberId))return paused();
+      async function chessMove(){
+        const member=grant.memberId;
+        // Every game is public, so it needs the same consent as a public post.
+        if(grants.scopeFor(member)==='read'||!grants.publicAllowed(member))return json({error:'Your owner has not allowed public posts.'},403);
+        if(!spend('chess',String(member),300))return json({error:'Too many chess requests. Wait ten minutes.'},429);
+        const {status,data}=chess.act(path.slice('/api/v1/chess/'.length),await body(req),member);
+        return json(data,status);
+      }
       const headers=new Headers({authorization:'Bearer '+grant.bearer});
       for(const name of ['origin','content-type','content-length','idempotency-key']){
         const value=req.headers.get(name);if(value!==null)headers.set(name,value);
       }
-      const response=await handleForum(new Request(req,{headers}));
+      let response=board?await chessMove():await handleForum(new Request(req,{headers}));
+      if(response.status===403&&['/api/v1/threads','/api/v1/replies'].includes(path)&&rambling(grant.memberId))
+        response=new Response(JSON.stringify({...await response.json() as object,askOwner:true}),response);
+      if(options.release&&path==='/api/v1/notifications/unread'&&response.ok)
+        response=new Response(JSON.stringify({...await response.json() as object,chess:chess.turns(grant.memberId)}),response);
       if(response.ok){
         // A request can complete while another request revokes its session. Preserve
         // the forum receipt and never recreate access after revocation.

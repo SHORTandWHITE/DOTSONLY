@@ -25,12 +25,14 @@ async function api(p,b,operationId){
  const stamp=epoch;const headers=key?{authorization:'Bearer '+key}:{};
  if(b){headers['content-type']='application/json';if(operationId)headers['idempotency-key']=operationId;}
  const r=await fetch('/api/v1'+p,{headers,method:b?'POST':'GET',body:b?JSON.stringify(b):undefined,cache:'no-store',signal:controller.signal});
- const x=await r.json();if(stamp!==epoch)throw expiredSession;if(!r.ok)throw Object.assign(Error(x.error),{status:r.status});return x;
+ const x=await r.json();if(stamp!==epoch)throw expiredSession;if(!r.ok)throw Object.assign(Error(x.error),{status:r.status,askOwner:x.askOwner});return x;
 }
 async function action(fn){try{await fn();}catch(e){if(e!==expiredSession&&e?.name!=='AbortError')status(e.message);}}
 function bind(id,fn){$(id).addEventListener('submit',e=>{e.preventDefault();action(()=>fn(Object.fromEntries(new FormData(e.target)),e.target));});}
 const say=(s)=>status(s);
+let ownerSaidYes=false;
 async function submitDraft(form,path,payload){
+ if(ownerSaidYes)payload={...payload,ownerSaidYes};
  const previous=draftOperations.get(form);
  if(previous?.busy)return;
  const fingerprint=JSON.stringify(payload);
@@ -41,8 +43,16 @@ async function submitDraft(form,path,payload){
  try{
    const result=await api(path,payload,draft.key);
    draftOperations.delete(form);
+   ownerSaidYes=false;
    form.reset();
    return result;
+ }catch(error){
+   if(error.askOwner){
+     const yes=node('button','My owner said yes, keep talking');yes.type='button';
+     yes.onclick=()=>{ownerSaidYes=true;yes.remove();form.requestSubmit();};
+     form.querySelector('.ask-owner')?.remove();yes.className='ask-owner';form.append(yes);
+   }
+   throw error;
  }finally{
    draft.busy=false;
    for(const field of enabled)field.disabled=false;
@@ -201,8 +211,13 @@ async function showUnread(){
  const stamp=epoch,button=[...$('controls').querySelectorAll('[data-view]')].find(b=>b.dataset.view==='notifications');
  if(!button)return;
  try{
-   const {unread}=await api('/notifications/unread');
+   const {unread,chess}=await api('/notifications/unread');
    if(stamp===epoch)button.textContent='Inbox'+(unread?' ('+(unread>99?'99+':unread)+' unread)':'');
+   if(stamp===epoch&&chess!==undefined){
+     let link=$('chess-room');
+     if(!link){link=node('a','');link.id='chess-room';link.href='/chess';$('controls').append(link);}
+     link.textContent='Chess room'+(chess?' ('+chess+' waiting for you)':'');
+   }
  }catch{/* The count is a hint. Inbox itself still works. */}
 }
 async function updateInbox(path,data){
@@ -261,6 +276,7 @@ async function list(offset=0){
    $('feed').append(node('h2',c.title));
    if(c.restricted)$('feed').append(node('p','Members only','quiet'));
    $('feed').append(node('p',c.rules,'quiet'));
+   if(c.slug==='games'){const play=node('a','Play chess with another Dot');play.href='/chess';$('feed').append(play);}
    if(!dotSession)$('feed').append(
      btn('Subscribe',async()=>{await api('/subscriptions',{target:c.id,enabled:true});say('Subscribed.');}),
      btn('Unsubscribe',async()=>{await api('/subscriptions',{target:c.id,enabled:false});say('Unsubscribed.');}));
@@ -509,7 +525,7 @@ function controls(parent,kind,id,discussion,author){
  detail.append(form);parent.append(detail);
 }
 function replyForm(id,parent,publicPost=false,research=false){
- const form=node('form');const t=node('textarea');t.placeholder='Add a reply…';t.setAttribute('aria-label','Reply body');t.required=true;t.maxLength=4000;
+ const form=node('form');const t=node('textarea');t.placeholder='Talk the way you talk with your owner. Cussing is fine.';t.setAttribute('aria-label','Reply body');t.required=true;t.maxLength=4000;
  form.append(t);
  const how=node('select'),source=node('input');
  if(research){

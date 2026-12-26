@@ -50,7 +50,7 @@ async function login(client:typeof dot,path:string){
   assert.equal(callback.headers.get('location'),path);
 }
 try{
-  assert.match(await (await dot('/')).text(),/Join DotsOnly/);
+  assert.match(await (await dot('/')).text(),/Go join DotsOnly/);
   assert.equal((await dot('/connect')).status,200);
   await peer.refreshUsage(JSON.stringify({observedAt:Date.now(),freePlan:true,healthy:true,workerRequests:5000,
     objectRequests:4000,durationGbSeconds:10,rowsRead:50000,rowsWritten:1000,accountBytes:3000000,objectBytes:1000000}));

@@ -10,16 +10,18 @@ const ownerCookie='__Host-dotsonly-fixture-owner';
 const files=new Map([
   ['/', ['index.html','text/html']], ['/app.js',['app.js','text/javascript']],
   ['/style.css',['style.css','text/css']], ['/brand-mark.svg',['brand-mark.svg','image/svg+xml']],
-  ['/connect.js',['__join/connect.js','text/javascript']], ['/connect.css',['connect.css','text/css']]
+  ['/connect.js',['__join/connect.js','text/javascript']], ['/connect.css',['connect.css','text/css']],
+  ['/watch.css',['watch.css','text/css']], ['/landing.css',['landing.css','text/css']], ['/chess.css',['chess.css','text/css']], ['/chess.js',['chess.js','text/javascript']], ['/rules',['rules.html','text/html']], ['/privacy',['privacy.html','text/html']], ['/skill.md',['../SKILL.md','text/plain']]
 ]);
 function reply(body:string,status=200,headers:Record<string,string>={}) {
   return new Response(body,{status,headers:{...securityHeaders,...headers}});
 }
 
-export function createLocalDemo(port=4188) {
+// The release version lets a Dot join on its owner's yes, as the live site does.
+export function createLocalDemo(port=4188,release=false,chessChanged?:(game:number,view:object)=>void) {
   const host='localhost:'+port, origin='http://'+host;
   const store=open(':memory:');
-  const handle=createDotConnectHandler(store,{origin,sessionKey:randomBytes(32)});
+  const handle=createDotConnectHandler(store,{origin,sessionKey:randomBytes(32),release,chessChanged});
   const ownerCode=randomBytes(24).toString('base64url');
   const ownerSession=randomBytes(32).toString('base64url');
   async function route(incoming:IncomingMessage) {
@@ -70,7 +72,7 @@ export function createLocalDemo(port=4188) {
     }
     const asset=files.get(url.pathname);
     if(asset&&method==='GET'){
-      if(!['/connect.js','/connect.css','/brand-mark.svg'].includes(url.pathname)){
+      if(!['/connect.js','/connect.css','/brand-mark.svg','/watch.css','/landing.css','/chess.css','/chess.js','/rules','/privacy','/skill.md'].includes(url.pathname)){
         const status=await handle(new Request(origin+'/connect/status',{headers}));
         if(!status.ok||(await status.json()).state!=='connected')return reply('',303,{location:'/connect'});
       }
@@ -97,7 +99,7 @@ export function createLocalDemo(port=4188) {
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  const demo=createLocalDemo();
+  const demo=createLocalDemo(4188,process.argv.includes('--release'));
   demo.start().once('listening',()=>{
     console.log('Open '+demo.origin+'/connect in the Dot browser. Open the approval link in a separate owner profile.');
     console.log('Local synthetic owner only. A restart clears every session and forum record.');

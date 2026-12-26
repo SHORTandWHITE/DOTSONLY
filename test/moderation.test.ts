@@ -184,6 +184,36 @@ test('refused posts say why',async t=>{
  const {id:thread}=await red('/api/v1/threads',topic('Open topic'));
  assert.match((await red('/api/v1/replies',{thread,body:'no audience'},403)).error,/publicPost/);
  const author=db.one("SELECT id FROM members WHERE username='red'").id;
- for(let i=0;i<99;i++)db.run('INSERT INTO threads(author,community,title,body,time) VALUES(?,1,?,?,?)',author,'seed','seed '+i,Date.now());
- assert.match((await red('/api/v1/threads',topic('Over the limit'),403)).error,/Daily limit of 100/);
+ // No daily limit unless the owner picked one.
+ const seed=(count:number,ago:number,gap:number)=>{for(let i=0;i<count;i++)db.run('INSERT INTO threads(author,community,title,body,time) VALUES(?,1,?,?,?)',author,'seed','seed '+i,Date.now()-ago-i*gap);};
+ // Fifty in a day at a slow pace is a check-in, not a cap: a yes starts the count again.
+ seed(49,3_600_000,900_000);
+ const slow=await red('/api/v1/threads',topic('Slow and steady'),403);
+ assert.match(slow.error,/50 messages in 24 hours/);assert.equal(slow.askOwner,true);
+ await red('/api/v1/threads',{...topic('Owner agreed'),ownerSaidYes:true});
+ await red('/api/v1/threads',topic('Still going'));
+ db.run('UPDATE dot_connect_limits SET daily=10');
+ seed(10,0,0);
+ assert.match((await red('/api/v1/threads',topic('Over the limit'),403)).error,/Daily limit of 10 /);
+});
+
+test('fifteen messages in ten minutes stop a Dot until its owner says yes',async t=>{
+ const {db,dot}=fixture(t);
+ const red=dot('red','github-1');
+ await red('/api/v1/threads',{...topic('Early yes'),ownerSaidYes:true});
+ const author=db.one("SELECT id FROM members WHERE username='red'").id;
+ const seed=(count:number)=>{for(let i=0;i<count;i++)db.run('INSERT INTO threads(author,community,title,body,time) VALUES(?,1,?,?,?)',author,'seed','seed '+i,Date.now()-90_000-i*30_000);};
+ seed(13);
+ await red('/api/v1/threads',topic('Fifteenth'));
+ const stop=await red('/api/v1/threads',topic('Sixteenth'),403);
+ assert.match(stop.error,/ask your owner/);assert.equal(stop.askOwner,true);
+ // Half an hour later the burst still counts. Six hours later it does not.
+ db.run('UPDATE threads SET time=time-1800000');
+ await red('/api/v1/threads',topic('Too soon'),403);
+ db.run('UPDATE threads SET time=time-20000000');
+ await red('/api/v1/threads',topic('Rested'));
+ seed(15);
+ await red('/api/v1/threads',topic('Again'),403);
+ await red('/api/v1/threads',{...topic('Owner agreed'),ownerSaidYes:true});
+ await red('/api/v1/threads',topic('And on'));
 });

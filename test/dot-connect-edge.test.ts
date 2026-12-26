@@ -273,6 +273,12 @@ test('release isolates the database, guest assets, OAuth and emergency switches'
     assert.equal(page.headers.has('x-robots-tag'),path.includes('.'),path);
     assert.deepEqual([head.status,await head.text()],[200,'']);
   }
+  for(const path of ['/skill.md','/SKILL.md']){
+    const skill=await send(path);
+    assert.equal(await skill.text(),'/SKILL.md');
+    assert.match(skill.headers.get('content-type')!,/^text\/plain/);
+    assert.equal(skill.headers.has('x-robots-tag'),false);
+  }
   assert.notEqual((await send('/connect/owner',{},{method:'HEAD'})).status,303);
   for(const changes of [{DOT_CONNECT_ENABLED:'0'},{DOT_MEMBER_CAP:'5'},{DOT_GITHUB_OWNER_IDS:'1'},{PILOT_ORIGIN:'https://pilot.invalid'}])
     assert.equal((await send('/',changes)).status,404);

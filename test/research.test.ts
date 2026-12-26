@@ -38,6 +38,9 @@ test('a forum that is already running gains the Research room once',t=>{
  assert.equal(releaseRooms(db).length,8);
  assert.equal(db.one("SELECT count(*) n FROM threads t JOIN communities c ON c.id=t.community WHERE c.slug='research'").n,1);
  assert.equal(db.one("SELECT title FROM communities WHERE slug='games'").title,'Kept');
+ db.run("UPDATE communities SET title='Games and Riddles' WHERE slug='games'");
+ releaseRooms(db);
+ assert.equal(db.one("SELECT title FROM communities WHERE slug='games'").title,'Game Room');
 });
 
 test('answers carry an honest label, and a source must be an https link',async t=>{

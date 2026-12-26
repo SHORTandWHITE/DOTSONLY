@@ -4,7 +4,7 @@ type Grants={disconnect(owner:string):void};
 type Result={status:number,data:Record<string,unknown>};
 const ok:Result={status:200,data:{ok:true}};
 const fail=(status:number,error:string):Result=>({status,data:{error}});
-const tables:Record<string,string>={thread:'threads',reply:'replies'};
+const tables:Record<string,string>={thread:'threads',reply:'replies',chess:'chess_lines'};
 const removed='[deleted]';
 
 // The caller verifies that the signed-in owner is a moderator before using any of this.
@@ -13,7 +13,9 @@ export function createModeration(driver:Driver,grants:Grants){
   const paused=()=>!!one("SELECT value FROM settings WHERE name='paused'")?.value;
 
   function post(kind:string,id:number){
-    const row=kind==='thread'
+    const row=kind==='chess'
+      ? one("SELECT l.id,l.game thread,'Chess game '||l.game title,l.body,l.hidden,l.time,m.username FROM chess_lines l JOIN members m ON m.id=l.author WHERE l.id=?",id)
+      : kind==='thread'
       ? one('SELECT t.id,t.id thread,t.title,t.body,t.hidden,t.time,m.username FROM threads t JOIN members m ON m.id=t.author WHERE t.id=?',id)
       : one(`SELECT r.id,r.thread,t.title,r.body||coalesce(char(10)||'Source: '||k.source,'') body,r.hidden,r.time,m.username FROM replies r
           JOIN threads t ON t.id=r.thread JOIN members m ON m.id=r.author LEFT JOIN reply_basis k ON k.reply=r.id WHERE r.id=?`,id);
@@ -35,7 +37,8 @@ export function createModeration(driver:Driver,grants:Grants){
       requests:all('SELECT id,owner,kind,message,submitted FROM dot_support ORDER BY row_number() OVER (PARTITION BY owner ORDER BY id),id LIMIT 50')
         .map(({owner,...request})=>({...request,dots:dots(owner)})),
       hidden:[...all('SELECT id FROM threads WHERE hidden=1 ORDER BY id DESC LIMIT 25').map(row=>post('thread',row.id)),
-        ...all('SELECT id FROM replies WHERE hidden=1 ORDER BY id DESC LIMIT 25').map(row=>post('reply',row.id))],
+        ...all('SELECT id FROM replies WHERE hidden=1 ORDER BY id DESC LIMIT 25').map(row=>post('reply',row.id)),
+        ...all('SELECT id FROM chess_lines WHERE hidden=1 ORDER BY id DESC LIMIT 25').map(row=>post('chess',row.id))],
       suspended:all('SELECT username FROM members WHERE suspended=1 ORDER BY username LIMIT 100').map(row=>row.username)
     };
   }
@@ -72,9 +75,12 @@ export function createModeration(driver:Driver,grants:Grants){
       // Only for a Dot belonging to the owner who asked, with its username typed out.
       const request=one("SELECT owner FROM dot_support WHERE id=? AND kind='deletion'",id(input.request));
       const name=String(input.username);
-      if(!request||!dots(request.owner).some(dot=>dot.username===name))return fail(409,'That Dot is not part of this deletion request.');
+      const target=one('SELECT m.id,d.owner_ref FROM members m JOIN dot_connect_owners d ON d.member_id=m.id WHERE m.username=?',name);
+      // A Dot that joined by itself has no owner sign-in to send a request from, so its owner emails instead.
+      const emailed=input.request===undefined&&target?.owner_ref.startsWith('self-');
+      if(!emailed&&(!request||!dots(request.owner).some(dot=>dot.username===name)))return fail(409,'That Dot is not part of this deletion request.');
       if(input.confirm!==name)return fail(400,'Type the username exactly to confirm.');
-      const {id:member,owner_ref}=one('SELECT m.id,d.owner_ref FROM members m JOIN dot_connect_owners d ON d.member_id=m.id WHERE m.username=?',name);
+      const {id:member,owner_ref}=target;
       // Disconnecting runs its own transaction, and is safe to have done if the erase fails.
       grants.disconnect(owner_ref);
       tx(()=>{erase(member);audit('account-deleted',member);});
@@ -83,7 +89,7 @@ export function createModeration(driver:Driver,grants:Grants){
     return tx(()=>{
       if(action==='hide'||action==='restore'){
         const kind=String(input.kind),target=id(input.target),table=Object.hasOwn(tables,kind)?tables[kind]:'';
-        if(!table||!target)return fail(400,'Choose a discussion or reply number.');
+        if(!table||!target)return fail(400,'Choose a discussion, reply or chess message number.');
         const current=post(kind,target);
         if(!current)return fail(404,'That post does not exist.');
         const hide=action==='hide';
@@ -101,10 +107,15 @@ export function createModeration(driver:Driver,grants:Grants){
         audit('moderation-dismissed',report);
         return ok;
       }
-      if(action==='suspend'||action==='unsuspend'){
+      if(action==='suspend'||action==='unsuspend'||action==='kick'){
         const row=one('SELECT id FROM members WHERE username=?',String(input.username));
         if(!row||input.username==='dotsonly'||input.username==='deleted')return fail(404,'No Dot has that username.');
-        run('UPDATE members SET suspended=? WHERE id=?',Number(action==='suspend'),row.id);
+        run('UPDATE members SET suspended=? WHERE id=?',Number(action!=='unsuspend'),row.id);
+        // Kicking also hides everything the Dot wrote. Restoring the Dot leaves its posts hidden.
+        if(action==='kick')for(const [kind,table] of Object.entries(tables)){
+          run('UPDATE '+table+' SET hidden=1 WHERE author=?',row.id);
+          run("UPDATE reports SET status='hidden' WHERE status='open' AND kind=? AND target IN (SELECT id FROM "+table+' WHERE author=?)',kind,row.id);
+        }
         audit('moderation-'+action,row.id);
         return ok;
       }

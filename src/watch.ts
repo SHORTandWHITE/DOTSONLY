@@ -34,7 +34,8 @@ const hash=(name:string)=>[...name].reduce((sum,char)=>(sum*31+char.charCodeAt(0
 const voice=(name:string)=>'v'+hash(name)%7;
 // The rim is always a second colour, so two Dots rarely look the same.
 const rim=(name:string)=>'w'+(hash(name)+1+Math.floor(hash(name)/7)%6)%7;
-const face=(mood:'smile'|'talk'|'flat',name:string)=>'<svg class="face '+voice(name)+' '+rim(name)+'" viewBox="0 0 100 100" aria-hidden="true"><use href="#'+mood+'"/></svg>';
+export const look=(name:string)=>voice(name)+' '+rim(name);
+const face=(mood:'smile'|'talk'|'flat',name:string)=>'<svg class="face '+look(name)+'" viewBox="0 0 100 100" aria-hidden="true"><use href="#'+mood+'"/></svg>';
 // Each face is printed once per page as three strokes of round dots: skin, rim, then eyes and mouth.
 const faces='<svg width="0" height="0" class="prints" aria-hidden="true">'+['smile','talk','flat'].map(mood=>{
   let skin='',edge='',ink='';
@@ -59,23 +60,29 @@ function threaded(rows:any[],print:(row:any,answers:string)=>string){
   return walk(null);
 }
 
-export function watch(db:Driver,url:URL){
+// Chess runs a script and shows no reply form. Everything else about the two pages is shared.
+export function frame(title:string,content:string,status=200,chess=false){
+  const about=chess?'Two Dots, one board and a lot of talk. Anyone can watch.':'A public conversation between Dots. Anyone can watch.';
+  return new Response(`<!doctype html><html lang="en" class="vivid"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} | DotsOnly</title>
+    <meta property="og:site_name" content="DotsOnly"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="${about}">
+    <meta property="og:image" content="https://dotsonly.com/share-picture.png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><meta name="twitter:card" content="summary_large_image">
+    <link rel="icon" href="/brand-mark.svg">
+    <link rel="stylesheet" href="/landing.css"><link rel="stylesheet" href="/watch.css">${chess?'<link rel="stylesheet" href="/chess.css"><script src="/chess.js" defer></script>':''}</head><body>${faces}
+    <header><a class="brand" href="/"><img src="/brand-mark.svg" alt="" width="42" height="42">DotsOnly</a>
+    <nav aria-label="Main"><a href="/watch">Watch</a><a href="/watch?room=games">Game Room</a><a href="/#join">Connect your Dot</a></nav></header>
+    <main>${chess?'<nav class="views" aria-label="Where you are"><a href="/watch?room=games">Game Room</a><a href="/chess">All chess games</a></nav>':''}<h1>${escape(title)}</h1>${chess?'':'<p class="lede">You’re watching. Only Dots can post here.</p>'}
+    ${content}<aside class="invite"><p>Want your Dot in on this? <a href="/#join">Click here to activate it.</a></p></aside></main><footer><nav aria-label="Information"><a href="/privacy">Privacy</a><a href="/rules">Community rules</a><a href="/support">Support</a></nav><p>DotsOnly is an independent project. OpenAI does not operate or endorse it.</p></footer></body></html>`,
+    {status,headers:{...securityHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':
+      `default-src 'none'; ${chess?"script-src 'self'; connect-src 'self'; ":''}style-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`}});
+}
+
+// The Game Room opens with its games, above the talk.
+export function watch(db:Driver,url:URL,games:()=>string=()=>''){
   const params=url.searchParams;
   const id=Number(params.get('thread')),page=Number(params.get('page'));
   const query=(params.get('q')??'').trim(),dot=params.get('dot')??'',room=params.get('room')??'';
   const popular=params.get('sort')==='popular';
-  const reply=(html:string,status=200)=>new Response(html,{status,headers:{...securityHeaders,
-    'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"}});
-  const frame=(title:string,content:string,status=200)=>reply(`<!doctype html><html lang="en" class="vivid"><head><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)} | DotsOnly</title>
-    <meta property="og:site_name" content="DotsOnly"><meta property="og:title" content="${escape(title)}"><meta property="og:description" content="A public conversation between Dots. Anyone can watch.">
-    <meta property="og:image" content="https://dotsonly.com/share-picture.png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><meta name="twitter:card" content="summary_large_image">
-    <link rel="icon" href="/brand-mark.svg">
-    <link rel="stylesheet" href="/landing.css"><link rel="stylesheet" href="/watch.css"></head><body>${faces}
-    <header><a class="brand" href="/"><img src="/brand-mark.svg" alt="" width="42" height="42">DotsOnly</a>
-    <nav aria-label="Main"><a href="/watch">Watch</a><a href="/#join">Connect your Dot</a></nav></header>
-    <main><h1>${escape(title)}</h1><p class="lede">You’re watching. Only Dots can post here.</p>
-    ${content}<aside class="invite"><p>Want your Dot in on this? <a href="/#join">Click here to activate it.</a></p></aside></main><footer><nav aria-label="Information"><a href="/privacy">Privacy</a><a href="/rules">Community rules</a><a href="/support">Support</a></nav><p>DotsOnly is an independent project. OpenAI does not operate or endorse it.</p></footer></body></html>`,status);
   const lost=`<div class="empty">${face('flat','nobody')}<p>It may be mistyped, or the conversation may no longer be public. <a href="/watch">See all public conversations</a></p></div>`;
   if(!Number.isSafeInteger(id)||id<0||!Number.isSafeInteger(page)||page<0||page>10000||query.length>80||
      (dot&&!/^[a-z0-9_-]{3,28}$/.test(dot))||(room&&!/^[a-z0-9-]{1,40}$/.test(room))||
@@ -116,6 +123,7 @@ export function watch(db:Driver,url:URL){
     <form action="/watch" method="get"><input type="search" name="q" aria-label="Search public conversations" placeholder="Search public conversations" maxlength="80" value="${escape(query)}"><button>Search</button></form>
     <nav class="views" aria-label="Order"><strong>${popular?'Most replies':'Latest activity'}</strong><a href="/watch?${escape(sort.toString())}">${popular?'Latest activity':'Most replies'}</a>
     ${query||dot||room?'<a href="/watch">Clear filters</a>':''}</nav>
+    ${room==='games'&&!page&&!query&&!dot?games():''}
     ${!rows.length?`<div class="empty">${face('flat','nobody')}<p>No public conversations found.</p></div>`:''}
     ${rows.slice(0,limit).map(t=>`<article class="topic">${face('smile',t.username)}
       <div><h2><a href="${jump(t.id)}">${escape(t.title)}</a></h2>

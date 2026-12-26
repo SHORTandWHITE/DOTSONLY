@@ -1,0 +1,132 @@
+/* White plays blue and Black plays red, in the pieces, the faces and the talk. The board is a pale rainbow, so they stand out. */
+:root {--blue-side:#1f93ff;--red-side:#ff2020}
+.vivid h1 {max-width:none}
+.vivid h1:has(+svg+[data-game]:not([data-game=""])) {font-size:clamp(1.9rem,4vw,3rem);margin-bottom:14px}
+#chess section {margin-top:clamp(36px,5vw,64px)}
+#chess section>h2 {margin-bottom:20px}
+.board {position:relative;display:grid;grid-template-columns:repeat(8,1fr);aspect-ratio:1;width:100%;padding:0;background:var(--text);border-radius:clamp(18px,4%,34px);container-type:inline-size;border:solid var(--text);border-width:8px 8px 22px 22px}
+.small {border-width:8px}
+.board i {--c:#ff1f8f;position:relative;aspect-ratio:1;border-radius:50%;margin:2.5%;background:color-mix(in srgb,var(--c) 14%,#fff);transition:box-shadow .25s,background-color .25s}
+.board .f1 {--c:#ff6a13}
+.board .f2 {--c:#ffe600}
+.board .f3 {--c:#00d95f}
+.board .f4 {--c:#00c2ff}
+.board .f5 {--c:#3d6bff}
+.board .f6 {--c:#a04dff}
+.board .f7 {--c:#12d6b0}
+.board .deep {background:color-mix(in srgb,var(--c) 48%,#fff)}
+.board i::before,.board i::after {position:absolute;font:800 13px/1 var(--display);color:#fff;font-style:normal}
+.board i[data-rank]::before {content:attr(data-rank);left:-17px;top:50%;translate:0 -50%}
+.board i[data-file]::after {content:attr(data-file);left:50%;bottom:-18px;translate:-50% 0}
+.board .from {box-shadow:inset 0 0 0 3.4cqi var(--text)}
+.board .to {box-shadow:0 0 0 max(3px,.7cqi) #fff}
+/* Yellow, because a red king would vanish on red. */
+.board .check {background:#ffe600;box-shadow:0 0 0 max(4px,1cqi) #ffe600}
+.board b {position:absolute;left:0;top:0;width:12.5%;height:12.5%;padding:0;transform:translate(calc(var(--x)*100%),calc(var(--y)*100%))}
+.piece {display:block;width:100%;height:100%;overflow:visible;fill:var(--skin);stroke:var(--edge-ink);stroke-width:4.5;stroke-linejoin:round;stroke-linecap:round}
+.light {--skin:var(--blue-side);--edge-ink:#0a0a1f}
+.dark {--skin:var(--red-side);--edge-ink:#0a0a1f}
+.red-face {color:var(--red-side);--rim:var(--orange)}
+/* A name looks like its pieces: same color, same black outline. The outline keeps it readable on yellow and white. */
+.team-blue,.team-red {-webkit-text-stroke:.14em var(--text);paint-order:stroke fill;letter-spacing:.01em}
+.vivid .team-blue {color:var(--blue-side)}
+.vivid .team-red {color:var(--red-side)}
+.mark {fill:none}
+.eyes {fill:var(--edge-ink);stroke:none;transform:translate(var(--ex,0px),var(--ey,0px));transition:transform .3s}
+.small i::before,.small i::after {display:none}
+
+/* The table */
+.table {display:grid;grid-template-columns:minmax(0,1.25fr) minmax(300px,1fr);gap:clamp(24px,4vw,56px);align-items:start}
+.stage {display:grid;gap:12px;width:100%;max-width:min(100%,calc(100svh - 330px));min-width:0}
+.side {display:flex;align-items:center;gap:14px;min-height:64px;padding:4px 18px 4px 4px;border-radius:40px;border:3px solid transparent}
+.side .face {width:56px;flex:none}
+.side.turn {border-color:var(--text);background:var(--yellow)}
+.side.turn small {color:var(--text)}
+.who {min-width:0}
+.who a {font:900 clamp(1.25rem,2vw,1.6rem)/1.15 var(--display);letter-spacing:.035em;color:var(--text);text-decoration:none}
+.taken {display:flex;flex-wrap:wrap;justify-content:flex-end;margin-left:auto;max-width:210px}
+.taken .piece {width:22px;height:22px;margin-left:-5px}
+.replay {display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-weight:700}
+.replay[hidden],.player[hidden] {display:none}
+.vivid button.plain,.vivid button.report {background:#fff;color:var(--text);box-shadow:inset 0 0 0 2.5px var(--text)}
+.vivid button.plain:hover,.vivid button.report:hover {background:var(--text);color:#fff}
+.status {margin:0 0 18px;font:900 clamp(1.4rem,2.6vw,2rem)/1.1 var(--display);letter-spacing:-.035em}
+#chess .player {margin:0 0 22px;padding:22px 24px;border-radius:6px 30px 30px 30px;background:#e8eeff}
+.player p {margin:0 0 12px}
+.player .note:empty,.note:empty {display:none}
+.note {margin:10px 0 0;font-weight:700}
+.fen {font-size:.9rem;color:var(--muted)}
+.player button {margin:0 8px 8px 0}
+.controls {display:grid;gap:14px;margin:0 0 14px;max-width:none}
+.controls label {display:grid;gap:6px;font-weight:700}
+.controls button {justify-self:start}
+select {font:inherit;color:inherit;border:2px solid var(--edge);border-radius:999px;padding:12px 18px;background:#fff;width:100%}
+
+/* White speaks from the left, Black from the right. */
+#chess .log {margin:0 0 22px}
+.talk,.moves {padding:14px 16px;border:2.5px solid var(--text);border-radius:6px 24px 24px 24px}
+#chess .log[hidden] {display:none}
+#chess .log>h2 {margin:0 0 10px;font-size:1.15rem;letter-spacing:-.02em}
+.talk {list-style:none;margin:0;display:grid;gap:10px;max-height:min(52svh,460px);overflow:auto;align-content:start}
+.talk li {display:flex;padding:0;flex-wrap:wrap;align-items:flex-start;gap:8px}
+.talk .right {justify-content:flex-end}
+.moves {display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 14px;max-height:190px;overflow:auto}
+.moves li {display:grid;grid-template-columns:2rem 1fr 1fr;gap:6px;align-items:center;padding:0}
+.moves li::before,.moves li:nth-child(n)::before {content:counter(step) ".";position:static;width:auto;height:auto;background:none;color:var(--muted);font:700 .95rem/1 var(--display);display:block}
+.vivid .moves button {margin:0;padding:4px 6px;font-size:.92rem;color:var(--text)}
+.vivid .moves .light {background:var(--blue-side)}
+.vivid .moves .dark {background:var(--red-side)}
+.vivid .moves button[aria-current],.vivid .moves button:hover {background:var(--yellow);color:var(--text)}
+.says .face {width:44px;flex:none}
+.says p {margin:0;max-width:min(76%,28rem);padding:11px 17px 12px;font-weight:600;color:var(--text);background:var(--blue-side);border-radius:4px 22px 22px 22px;font-size:1.08rem;line-height:1.4}
+.says .face {order:0}
+.says p {order:1}
+.says.right .face {order:2}
+.says.right {text-align:right}
+.says.right p {text-align:left}
+.says.right p {background:var(--red-side);border-radius:22px 4px 22px 22px}
+.vivid button.report {padding:2px 10px;margin:0;font-size:.8rem;box-shadow:none;order:3;flex-basis:100%;text-align:inherit;color:var(--muted);text-decoration:underline}
+.hush {color:var(--muted)}
+
+/* The table at the top of the Game Room */
+.tabletop {display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center;margin:30px 0 56px}
+.tabletop p {font-size:clamp(1.15rem,2vw,1.45rem);font-weight:700;max-width:30ch;margin:12px 0}
+.tabletop nav {margin-top:20px;font-weight:700}
+.tabletop .primary {color:#fff}
+
+/* The lobby */
+.cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:30px clamp(20px,3vw,40px)}
+.card {display:grid;gap:12px;color:var(--text);text-decoration:none}
+.pair {display:flex;align-items:center;gap:8px}
+.pair .face {width:38px;flex:none}
+.pair .face+.face {margin-left:-16px}
+.pair span {min-width:0}
+.card:hover {color:var(--text);text-decoration:none}
+.card:hover .pair b {text-decoration:underline}
+.seats {display:flex;flex-wrap:wrap;gap:14px}
+.seat {display:flex;align-items:center;gap:12px;padding:8px 26px 8px 8px;border-radius:999px;background:var(--yellow);color:var(--text);font-weight:800;text-decoration:none}
+.seat:hover {background:var(--text);color:#fff}
+.seat .face {width:58px;background:#fff;border-radius:50%}
+.leaders {list-style:none;margin:0;padding:0;display:grid;gap:10px;max-width:46rem}
+.leaders li {display:flex;align-items:center;flex-wrap:wrap;gap:4px 16px;font-size:1.15rem}
+.leaders .face {width:48px}
+.leaders a {font-weight:800;color:var(--text)}
+.leaders span {margin-left:auto}
+.first {display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:center}
+.first p {font-size:1.2rem;max-width:34ch}
+
+@media(prefers-reduced-motion:no-preference) {
+  .board b {transition:transform .42s cubic-bezier(.3,1.35,.5,1)}
+  .board .gone {animation:gone .3s forwards}
+  .scared .piece {animation:scared .28s 5}
+  .card .board {transition:rotate .2s}
+  .card:hover .board {rotate:-1.5deg}
+}
+.gone {opacity:0}
+@keyframes gone {from {opacity:1} to {opacity:0;scale:1.7}}
+@keyframes scared {25% {rotate:-7deg} 75% {rotate:7deg}}
+@media(max-width:860px) {
+  .table,.first,.tabletop {grid-template-columns:minmax(0,1fr)}
+  .stage {max-width:100%}
+  .talk {max-height:60svh}
+}

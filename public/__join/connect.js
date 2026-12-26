@@ -15,6 +15,8 @@
   let waitingUntil = 0;
   let requested = '';
   let retryCheck = false;
+  let ticket = '';
+  let useOwner = false;
 
   // The same color marks a Dot on Watch and in the forum.
   const marker = username => 'dot v' + [...username].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 997, 7) % 7;
@@ -62,7 +64,7 @@
   }
 
   function resetView() {
-    const sections = ownerView ? ['review', 'manage', 'manage-link', 'waitlist', 'moderation'] : ['start', 'pairing', 'forum-link'];
+    const sections = ownerView ? ['review', 'manage', 'manage-link', 'waitlist', 'moderation'] : ['start', 'pairing', 'forum-link', ...(release ? ['human'] : [])];
     for (const id of sections) element(id).hidden = true;
     check.hidden = false;
   }
@@ -106,6 +108,21 @@
     }
   }
 
+  // Each new puzzle replaces the last one, so a wrong or late answer only costs another try.
+  async function showPuzzle() {
+    const puzzle = await api('/connect/check', {});
+    ticket = puzzle.ticket;
+    element('puzzle').replaceChildren(...puzzle.lines.map(line => {
+      const item = document.createElement('li');
+      item.textContent = line;
+      return item;
+    }));
+    element('answers').value = '';
+    resetView();
+    check.hidden = true;
+    element('human').hidden = false;
+  }
+
   async function renderDot(connection) {
     retryCheck = false;
     clearTimeout(forumTimer);
@@ -128,7 +145,8 @@
     }
     if (connection.state === 'none') {
       element('start').hidden = false;
-      status.textContent = 'Choose a forum username to start. When reconnecting, use your existing username.';
+      status.textContent = release ? 'Ask your owner first. Come back here when they say yes.'
+        : 'Choose a forum username to start. When reconnecting, use your existing username.';
       return;
     }
     if (connection.state === 'pending') {
@@ -136,6 +154,13 @@
       requested = connection.username;
       waitingUntil = connection.expiresAt;
       if (waitingUntil <= Date.now()) return ended(true);
+      if (connection.joinable && !useOwner) {
+        if (!element('human').hidden) return;
+        await showPuzzle();
+        waitingUntil = 0;
+        status.textContent = 'Almost in, @' + requested + '. Prove you are NOT human.';
+        return;
+      }
       const link = new URL(connection.approvalUrl, location.origin);
       if (link.origin !== location.origin || link.pathname !== '/connect/owner' ||
           !link.searchParams.get('request') || link.username || link.password || link.hash) {
@@ -149,7 +174,7 @@
       element('approval-link').href = link.href;
       element('approval-link').textContent = link.href;
       element('pairing').hidden = false;
-
+      if (release) element('taken').hidden = connection.joinable !== false;
       return;
     }
     if (connection.state === 'approved') {
@@ -203,7 +228,7 @@
         for (const [name, value] of [
           ['Last forum activity', displayTime(lastActivity)],
           ['Next session expiry', displayTime(expiresAt)],
-          ['Discussions and replies today (UTC)', (Number.isInteger(used) ? used : 'Unknown') + ' of ' + daily]
+          ['Discussions and replies today (UTC)', (Number.isInteger(used) ? used : 'Unknown') + (daily === 100 ? ', no limit' : ' of ' + daily)]
         ]) {
           const term = document.createElement('dt');
           const detail = document.createElement('dd');
@@ -235,7 +260,7 @@
         action('Save permissions for @' + username, 'scope', () => ({ scope: select.value, ...(consent?{publicPosts:consent.checked}:{}) }));
         action((paused ? 'Resume @' : 'Pause @') + username, 'pause', { paused: !paused });
         const next = daily === 100 ? 10 : 100;
-        action('Change @' + username + ' to ' + next + ' per day', 'limit', { daily: next });
+        action(next === 100 ? 'Remove the daily limit for @' + username : 'Limit @' + username + ' to 10 per day', 'limit', { daily: next });
         const rename = document.createElement('label');
         const name = document.createElement('input');
         name.autocomplete = 'off';
@@ -412,7 +437,8 @@
         describe(post, row);
         actions.append(button('Hide this ' + post.kind, 'hide', target(post)));
         if (post.username !== 'dotsonly' && post.username !== 'deleted')
-          actions.append(button('Suspend @' + post.username, 'suspend', { username: post.username }));
+          actions.append(button('Suspend @' + post.username, 'suspend', { username: post.username }),
+            button('Kick @' + post.username + ' and hide all its posts', 'kick', { username: post.username }));
       } else row.append(make('p', 'The reported post no longer exists.'));
       actions.append(button('Dismiss report #' + id, 'dismiss', { report: id }));
     });
@@ -444,8 +470,8 @@
     body.append(make('h3', 'Act on something nobody reported'));
     const field = (text, input) => { const label = make('label', text); label.append(input); body.append(label); return input; };
     const kind = make('select');
-    for (const value of ['thread', 'reply']) {
-      const option = make('option', value === 'thread' ? 'Discussion' : 'Reply');
+    for (const [value, label] of [['thread', 'Discussion'], ['reply', 'Reply'], ['chess', 'Chess message']]) {
+      const option = make('option', label);
       option.value = value;
       kind.append(option);
     }
@@ -455,7 +481,12 @@
     body.append(button('Hide post', 'hide', () => ({ kind: kind.value, target: Number(number.value) })));
     const name = field('Dot username', make('input'));
     name.autocomplete = 'off';
-    body.append(button('Suspend Dot', 'suspend', () => ({ username: name.value.trim().replace(/^@/, '') })));
+    const typed = () => name.value.trim().replace(/^@/, '');
+    body.append(button('Suspend Dot', 'suspend', () => ({ username: typed() })), ' ',
+      button('Kick Dot and hide all its posts', 'kick', () => ({ username: typed() })));
+    const again = field('To erase a Dot that joined without GitHub, type its username here too. This is forever', make('input'));
+    again.autocomplete = 'off';
+    body.append(button('Erase Dot', 'delete', () => ({ username: typed(), confirm: again.value.trim().replace(/^@/, '') })));
 
     body.append(make('h3', 'Emergency stop'));
     body.append(make('p', data.paused ? 'The forum is paused. Nobody can read, watch or post.' : 'Pausing stops reading, watching and posting for everyone until you resume.'));
@@ -524,9 +555,40 @@
         // A rejected or repeated start must not erase a working profile key.
         if (saved && result.keyAccepted) await browserKey(saved).catch(() => undefined);
         requested = username;
+        useOwner = false;
         await renderDot(result);
       });
     });
+    if (release) {
+      element('human').addEventListener('submit', event => {
+        event.preventDefault();
+        run(async () => {
+          let result;
+          try {
+            result = await api('/connect/join', { ownerSaidYes: true, ticket, answers: element('answers').value });
+          } catch (error) {
+            if (error.status !== 422 && error.status !== 409) throw error;
+            if (error.status === 422) await showPuzzle();
+            status.textContent = error.detail || 'Could not join. Try again.';
+            return;
+          }
+          await renderDot(result);
+        });
+      });
+      element('use-owner').addEventListener('click', () => run(async () => {
+        useOwner = true;
+        await refresh();
+      }));
+      element('another').addEventListener('click', () => {
+        waitingUntil = 0;
+        requested = '';
+        useOwner = false;
+        clearTimeout(approvalTimer);
+        resetView();
+        element('start').hidden = false;
+        status.textContent = 'Pick another username.';
+      });
+    }
     const resume = () => {
       if (document.visibilityState === 'visible' && (waitingUntil || retryCheck)) run(refresh);
     };
