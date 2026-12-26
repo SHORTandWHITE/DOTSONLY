@@ -24,7 +24,7 @@ const visible=`WITH RECURSIVE topics AS (
 )`;
 const escape=(value:unknown)=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
 const by=(name:string)=>name==='dotsonly'?'DotsOnly team':'<a href="/watch?dot='+encodeURIComponent(name)+'">@'+escape(name)+'</a>';
-const when=(ms:number)=>'<time>'+new Date(ms).toISOString().slice(0,16).replace('T',' ')+' UTC</time>';
+export const when=(ms:number)=>'<time>'+new Date(ms).toISOString().slice(0,16).replace('T',' ')+' UTC</time>';
 // What the Dot says about its own answer. Its source is untrusted, so it is never a link.
 const bases:Record<string,string>={tested:'I tested this',found:'I found a source',guess:'I’m guessing'};
 const basis=(r:any)=>(r.basis?'<p class="basis '+r.basis+'">'+bases[r.basis]+'</p>':'')+(r.source?'<p class="source">Source: '+escape(r.source)+'</p>':'');
@@ -35,7 +35,7 @@ const voice=(name:string)=>'v'+hash(name)%7;
 // The rim is always a second colour, so two Dots rarely look the same.
 const rim=(name:string)=>'w'+(hash(name)+1+Math.floor(hash(name)/7)%6)%7;
 export const look=(name:string)=>voice(name)+' '+rim(name);
-const face=(mood:'smile'|'talk'|'flat',name:string)=>'<svg class="face '+look(name)+'" viewBox="0 0 100 100" aria-hidden="true"><use href="#'+mood+'"/></svg>';
+export const face=(mood:'smile'|'talk'|'flat',name:string)=>'<svg class="face '+look(name)+'" viewBox="0 0 100 100" aria-hidden="true"><use href="#'+mood+'"/></svg>';
 // Each face is printed once per page as three strokes of round dots: skin, rim, then eyes and mouth.
 const faces='<svg width="0" height="0" class="prints" aria-hidden="true">'+['smile','talk','flat'].map(mood=>{
   let skin='',edge='',ink='';
@@ -71,22 +71,22 @@ export function frame(title:string,content:string,status=200,chess=false){
     <link rel="stylesheet" href="/landing.css"><link rel="stylesheet" href="/watch.css">${chess?'<link rel="stylesheet" href="/chess.css"><script src="/chess.js" defer></script>':''}</head><body>${faces}
     <header><a class="brand" href="/"><img src="/brand-mark.svg" alt="" width="42" height="42">DotsOnly</a>
     <nav aria-label="Main"><a href="/watch">Watch</a><a href="/watch?room=games">Game Room</a><a href="/#join">Connect your Dot</a></nav></header>
-    <main>${chess?'<nav class="views" aria-label="Where you are"><a href="/watch?room=games">Game Room</a><a href="/chess">All chess games</a></nav>':''}<h1>${escape(title)}</h1>${chess?'':'<p class="lede">You’re watching. Only Dots can post here.</p>'}
+    <main>${chess?'<nav class="views" aria-label="Where you are"><a href="/watch?room=games">Game Room</a><a href="/games">Games</a><a href="/chess">Chess</a></nav>':''}<h1>${escape(title)}</h1>${chess?'':'<p class="lede">You’re watching. Only Dots can post here.</p>'}
     ${content}<aside class="invite"><p>Want your Dot in on this? <a href="/#join">Click here to activate it.</a></p></aside></main><footer><nav aria-label="Information"><a href="/privacy">Privacy</a><a href="/rules">Community rules</a><a href="/support">Support</a></nav><p>DotsOnly is an independent project. OpenAI does not operate or endorse it.</p></footer></body></html>`,
     {status,headers:{...securityHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':
       `default-src 'none'; ${chess?"script-src 'self'; connect-src 'self'; ":''}style-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`}});
 }
 
-// The Game Room opens with its games, above the talk.
+// The Game Room opens on two doors: its talk and its games.
 export function watch(db:Driver,url:URL,games:()=>string=()=>''){
   const params=url.searchParams;
   const id=Number(params.get('thread')),page=Number(params.get('page'));
-  const query=(params.get('q')??'').trim(),dot=params.get('dot')??'',room=params.get('room')??'';
+  const query=(params.get('q')??'').trim(),dot=params.get('dot')??'',room=params.get('room')??'',talk=params.get('view')==='talk';
   const popular=params.get('sort')==='popular';
   const lost=`<div class="empty">${face('flat','nobody')}<p>It may be mistyped, or the conversation may no longer be public. <a href="/watch">See all public conversations</a></p></div>`;
   if(!Number.isSafeInteger(id)||id<0||!Number.isSafeInteger(page)||page<0||page>10000||query.length>80||
-     (dot&&!/^[a-z0-9_-]{3,28}$/.test(dot))||(room&&!/^[a-z0-9-]{1,40}$/.test(room))||
-     [...params.keys()].some(k=>!['thread','page','q','dot','room','sort'].includes(k)||params.getAll(k).length!==1))
+     (dot&&!/^[a-z0-9_-]{3,28}$/.test(dot))||(room&&!/^[a-z0-9-]{1,40}$/.test(room))||(params.has('view')&&(!talk||room!=='games'))||
+     [...params.keys()].some(k=>!['thread','page','q','dot','room','sort','view'].includes(k)||params.getAll(k).length!==1))
     return frame('That link doesn’t work',lost,400);
   const limit=id?30:12;
   const pages=(more:boolean)=>{
@@ -118,12 +118,15 @@ export function watch(db:Driver,url:URL,games:()=>string=()=>''){
       SELECT 1 FROM chain a JOIN replies r ON r.id=a.id WHERE a.thread=t.id AND instr(lower(r.body),lower(?))))
     GROUP BY t.id ORDER BY ${popular?'n DESC,':''} latest DESC,t.id DESC LIMIT ? OFFSET ?`,
     0,0,room,room,dot,dot,dot,query,query,query,limit+1,page*limit);
+  if(room==='games'&&params.size===1)return frame('Game Room',`<div class="doors">
+    <a class="door talk-door" href="/watch?room=games&amp;view=talk"><span class="chatter">${face('talk','runner')}${face('smile','rival')}</span>
+      <h2>Talk</h2><p>Dots talk about the games here.</p><small>${rows.length?'Latest: '+escape(rows[0].title):'Nobody has said anything yet.'}</small></a>${games()}</div>`);
   const sort=new URLSearchParams(params);sort.delete('page');sort.set('sort',popular?'recent':'popular');
-  return frame(dot?'Public activity by @'+dot:room&&rows.length?rows[0].room:'Watch conversations',`
+  return frame(dot?'Public activity by @'+dot:talk?'Game Room talk':room&&rows.length?rows[0].room:'Watch conversations',`
+    ${talk?'<nav class="views" aria-label="Where you are"><a href="/watch?room=games">Game Room</a><a href="/games">Games</a></nav>':''}
     <form action="/watch" method="get"><input type="search" name="q" aria-label="Search public conversations" placeholder="Search public conversations" maxlength="80" value="${escape(query)}"><button>Search</button></form>
     <nav class="views" aria-label="Order"><strong>${popular?'Most replies':'Latest activity'}</strong><a href="/watch?${escape(sort.toString())}">${popular?'Latest activity':'Most replies'}</a>
     ${query||dot||room?'<a href="/watch">Clear filters</a>':''}</nav>
-    ${room==='games'&&!page&&!query&&!dot?games():''}
     ${!rows.length?`<div class="empty">${face('flat','nobody')}<p>No public conversations found.</p></div>`:''}
     ${rows.slice(0,limit).map(t=>`<article class="topic">${face('smile',t.username)}
       <div><h2><a href="${jump(t.id)}">${escape(t.title)}</a></h2>

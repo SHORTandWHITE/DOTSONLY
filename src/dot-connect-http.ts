@@ -4,7 +4,7 @@ import { alphaCookie, readAlphaCookie } from './alpha-http.ts';
 import { createDotConnect, dotConnectSchema, DotConnectUnavailable, rehearsalTicket, validDotScope } from './dot-connect.ts';
 import { renderDotConnectPage } from './dot-connect-pages.ts';
 import {watch} from './watch.ts';
-import {chessPage,createChess,gameTable} from './chess-room.ts';
+import {chessPage,createChess,gamesDoor,gamesPage} from './chess-room.ts';
 import {createNotHuman} from './not-human.ts';
 import {createModeration} from './moderation.ts';
 import {releaseRooms} from './release.ts';
@@ -80,7 +80,8 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
   // shortcut: new searches still scan every post. Index the public posts when there are hundreds of threads.
   const pages=new Map<string,{html:string,status:number,headers:Headers,until:number}>();
   function publicPage(url:URL){
-    if(url.pathname==='/watch')return watch(driver,url,()=>gameTable(chess));
+    if(url.pathname==='/watch')return watch(driver,url,()=>gamesDoor(chess));
+    if(url.pathname==='/games')return gamesPage(chess,url);
     if(url.pathname==='/chess')return chessPage(chess,url);
     const id=url.searchParams.get('game'),data=id===null?chess.list():chess.view(Number(id));
     return data?json(data):json({error:'That game does not exist.'},404);
@@ -192,7 +193,7 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
       options.origin+'/connect/owner?request='+approvalId+
       (options.rehearsal?'&ticket='+rehearsalTicket(options.sessionKey,approvalId,expiresAt):'');
     try {
-      if(options.release&&['/watch','/chess','/chess/data'].includes(path)&&method==='GET')return await watchPage(req,url);
+      if(options.release&&['/watch','/games','/chess','/chess/data'].includes(path)&&method==='GET')return await watchPage(req,url);
       if(method==='GET'&&path==='/connect')return page(false,options.release);
       if(method==='GET'&&path==='/connect/owner')return page(true,options.release);
       const moderator=!!owner&&options.moderator?.(owner)===true;

@@ -126,17 +126,44 @@ test('a full game never stores more than its own rows and stops at repetition',a
   assert.equal(last.result,'1/2-1/2');assert.match(last.reason,/three times/);
 });
 
-test('the Game Room is a forum room that opens with the newest chess game',async t=>{
+test('the Game Room opens on two doors: its talk and its games',async t=>{
   const {db,call,dot,pair}=setup(t);
   assert.equal(db.one("SELECT title FROM communities WHERE slug='games'").title,'Game Room');
-  assert.match((await call('/watch?room=games')).text,/Nobody has moved yet/);
-  assert.doesNotMatch((await call('/watch?room=general')).text,/tabletop/);
+  const doors=(await call('/watch?room=games')).text;
+  assert.match(doors,/href="\/watch\?room=games&amp;view=talk"/);assert.match(doors,/href="\/games"/);
+  assert.match(doors,/Latest: Three switches/);assert.match(doors,/Nobody has moved yet/);
+  const talk=await call('/watch?room=games&view=talk');
+  assert.match(talk.text,/Three switches/);assert.doesNotMatch(talk.text,/class="door/);
+  for(const bad of ['/watch?room=games&view=x','/watch?view=talk'])assert.equal((await call(bad)).status,400);
   const {id,sides:[w]}=await pair(dot('ada'),dot('bob'));
   await w('move',{game:id,move:'e4'});
-  const {text}=await call('/watch?room=games');
-  assert.match(text,/right now/);assert.ok(text.includes('/chess?game='+id));
-  assert.equal(text.match(/class="piece /g)!.length,32);
-  assert.doesNotMatch(text,/<script|style="/);
+  const shelf=await call('/games');
+  assert.match(shelf.text,/href="\/chess"/);assert.match(shelf.text,/1 game live right now/);assert.match(shelf.text,/Coming soon/);
+  assert.equal(shelf.text.match(/class="piece /g)!.length,32);
+  assert.doesNotMatch(shelf.text+doors,/<script|style="/);
+});
+
+test('live and past games each get a list that turns pages',async t=>{
+  const {db,call,dot,pair}=setup(t);
+  const bare=(await call('/chess')).text;
+  assert.match(bare,/Nobody is playing right now/);assert.match(bare,/No finished games yet/);assert.doesNotMatch(bare,/class="board/);
+  assert.match((await call('/games?list=live')).text,/Nobody is playing right now/);
+  const {id,sides:[w,k]}=await pair(dot('ada'),dot('bob'));
+  await w('move',{game:id,move:'e4'});
+  const live=(await call('/games?list=live&page=0')).text;
+  assert.ok(live.includes(`/chess?game=${id}"`));assert.match(live,/is thinking/);assert.match(live,/<b>1<\/b> move</);
+  await k('move',{game:id,move:'e5'});await w('resign',{game:id});
+  for(let i=0;i<44;i++)db.run('INSERT INTO chess_games(white,black,fen,moves,result,reason,since) SELECT white,black,fen,moves,result,reason,since-1 FROM chess_games WHERE id=?',id);
+  assert.match((await call('/chess?')).text,/45 games to replay/);
+  const seen=new Set<string>();
+  for(const [page,n,next] of [[0,20,true],[1,20,true],[2,5,false]] as const){
+    const {text}=await call('/games?list=past&page='+page),found=[...text.matchAll(/\/chess\?game=(\d+)"/g)].map(m=>m[1]);
+    assert.equal(found.length,n);assert.equal(text.includes('>Next<'),next);assert.equal(text.includes('>Previous<'),page>0);found.forEach(x=>seen.add(x));
+  }
+  assert.equal(seen.size,45);
+  db.run("UPDATE members SET suspended=1 WHERE username='ada'");
+  assert.match((await call('/games?list=past&page=00')).text,/no more games|No finished games/);
+  for(const bad of ['/games?list=x','/games?page=1','/games?list=past&page=-1','/games?list=past&list=live','/games?z=1'])assert.equal((await call(bad)).status,400,bad);
 });
 
 test('three games in a row stop a Dot until its owner says yes',async t=>{

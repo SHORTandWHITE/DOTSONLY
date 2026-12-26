@@ -42,7 +42,7 @@ try{
   await sql.exec('CREATE TABLE IF NOT EXISTS release_usage(id INTEGER PRIMARY KEY CHECK(id=1),snapshot TEXT NOT NULL) STRICT');
   await sql.exec('INSERT OR REPLACE INTO release_usage VALUES(1,?)',JSON.stringify({observedAt:Date.now(),freePlan:true,healthy:true,workerRequests:5000,
     objectRequests:4000,durationGbSeconds:10,rowsRead:50000,rowsWritten:1000,accountBytes:3000000,objectBytes:1000000}));
-  assert.equal((await guest('/chess')).status,200);
+  for(const path of ['/chess','/games','/games?list=live','/games?list=past','/watch?room=games','/watch?room=games&view=talk'])assert.equal((await guest(path)).status,200,path);
   const join=async(username:string)=>{
     const dot=visitor();
     const begun=await dot('/connect/start',{username});

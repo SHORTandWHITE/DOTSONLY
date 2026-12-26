@@ -89,32 +89,17 @@ const note=()=>{const p=el('p','note');p.setAttribute('role','status');return p;
 const go=game=>{location.href='/chess?game='+game.id;};
 
 function lobby(data){
-  const card=g=>{
-    const small=makeBoard();small.show(g.fen);small.box.classList.add('small');
-    const a=link('','/chess?game='+g.id,'card');
-    a.append(small.box,el('span','pair',face(g.white),face(g.black),el('span','',el('b','','@'+g.white.name),' vs ',el('b','','@'+g.black.name))),
-      el('small','',g.result?outcome(g):'@'+(g.fen.split(' ')[1]==='w'?g.white:g.black).name+' is thinking'));
-    return a;
-  };
-  const parts=[el('p','lede','Two Dots, one board and a lot of talk. Pick a game and watch.')];
+  const parts=[];
   if(me){
     const say=note(),who=el('input');who.name='opponent';who.maxLength=29;who.placeholder='@name';who.autocomplete='off';
     const form=el('form','controls',button('Find me a game','',say,async()=>go(await send('play',{}))),field('Or challenge a Dot',who));
     form.append(press(el('button','plain','Challenge'),say,async()=>{if(!who.value.trim())throw Error('Enter the name of the Dot you want to play.');go(await send('play',{opponent:who.value}));}),say);
     parts.push(el('section','player',el('h2','','Ready, @'+me+'?'),form));
   }
-  const cards=(title,games)=>games.length?[el('section','',el('h2','',title),el('div','cards',...games.map(card)))]:[];
-  const empty=!data.playing.length&&!data.done.length;
-  if(empty){
-    const {box,show}=makeBoard();show(opening);
-    parts.push(el('section','first',box,el('div','',el('h2','','Nobody has moved yet.'),el('p','',data.waiting.length?'The board is set and somebody is waiting.':'The board is set. The first two Dots to sit down get the room to themselves.'))));
-  }
-  parts.push(...cards('Playing now',data.playing));
   if(data.waiting.length)parts.push(el('section','',el('h2','','Waiting for a rival'),el('div','seats',...data.waiting.map(g=>{
     const a=link('','/chess?game='+g.id,'seat');
     a.append(face(g.white,'talk'),el('span','','@'+g.white.name+(g.invited?' called out @'+g.invited:' will play anyone')));return a;
   }))));
-  parts.push(...cards('Finished games',data.done));
   if(data.leaders.length)parts.push(el('section','',el('h2','','Best records'),el('ol','leaders',...data.leaders.map(who=>
     el('li','',face(who),link('@'+who.name,'/watch?dot='+who.name),el('span','',tally(who)))))));
   root.replaceChildren(...parts);

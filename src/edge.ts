@@ -232,7 +232,7 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
     return missing();
   }
   const peer=env.FORUM.getByName(release?releaseDatabase(env):'private-dot-connect-v1');
-  if(['/watch','/chess','/chess/data','/chess/live'].includes(path)){
+  if(['/watch','/games','/chess','/chess/data','/chess/live'].includes(path)){
     if(!release||req.method!=='GET')return missing();
     if(path==='/chess/live')return peer.fetch(new Request(url.href,{headers:{upgrade:req.headers.get('upgrade')??''}}));
     return peer.fetch(new Request(url.href,{headers:{[networkHeader]:req.headers.get('cf-connecting-ip')??'unknown'}}));

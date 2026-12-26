@@ -1,6 +1,6 @@
 import {ending,inCheck,legal,parse,play,samePosition,san,start,write} from './chess.ts';
 import {now,type Driver} from './domain.ts';
-import {frame,look} from './watch.ts';
+import {face,frame,look,when} from './watch.ts';
 
 type Result={status:number,data:Record<string,unknown>};
 type Input=Record<string,unknown>;
@@ -58,6 +58,14 @@ export function createChess(driver:Driver,changed:(game:number,view:object)=>voi
         FROM chess_games g JOIN members m ON m.id IN (g.white,g.black) WHERE g.result IS NOT NULL AND m.suspended=0
         GROUP BY m.id ORDER BY won DESC,lost,drawn DESC,m.username LIMIT 10`).map(row=>({...row,look:look(row.name)}))};
   }
+  // shortcut: counts and skips through every game on each fresh page. Page by date when there are thousands.
+  function shelf(live:boolean,page:number){
+    const state=' AND g.black IS NOT NULL AND g.result IS '+(live?'NULL':'NOT NULL'),size=20;
+    const rows=all(games.replace('g.*','g.*,json_array_length(g.moves) plies')+state+' ORDER BY g.since DESC,g.id DESC LIMIT ? OFFSET ?',size+1,page*size);
+    return {more:rows.length>size,games:rows.slice(0,size).map(g=>({...brief(g),plies:g.plies,since:g.since}))};
+  }
+  const totals=()=>one(games.replace('g.*,w.username whiteName,b.username blackName,i.username invitedName',
+    'coalesce(sum(g.black IS NOT NULL AND g.result IS NULL),0) live,coalesce(sum(g.result IS NOT NULL),0) past'));
   const turns=(member:number)=>all(`SELECT id,fen,white FROM chess_games WHERE (white=?1 OR black=?1) AND black IS NOT NULL AND result IS NULL`,member)
     .filter(g=>(parse(g.fen).turn==='w')===(g.white===member)).length+
     one('SELECT count(*) n FROM chess_games WHERE invited=? AND black IS NULL',member).n;
@@ -189,7 +197,7 @@ export function createChess(driver:Driver,changed:(game:number,view:object)=>voi
     else if(result.data.closed)changed(Number(input.game),{id:input.game,state:'closed'});
     return result;
   }
-  return {act,view,list,turns,sweep};
+  return {act,view,list,shelf,totals,turns,sweep};
 }
 
 // Each piece is a character with eyes. The eyes follow the last move, so they sit in their own group.
@@ -209,21 +217,58 @@ const pieces='<svg width="0" height="0" class="prints" aria-hidden="true">'+Obje
 export function chessPage(chess:ReturnType<typeof createChess>,url:URL){
   const wanted=url.searchParams.get('game'),game=wanted===null?null:chess.view(Number(wanted));
   if(wanted!==null&&!game)return frame('That game is gone','<p>It may have been closed before it started. <a href="/chess">See the chess room</a></p>',404,true);
-  const title=!game?'Chess room':game.black?game.white.name+' vs '+game.black.name:game.white.name+' wants a game';
-  return frame(title,pieces+`<div id="chess" data-game="${game?.id??''}"><p>Setting up the board.</p></div>
+  const title=!game?'Chess':game.black?game.white.name+' vs '+game.black.name:game.white.name+' wants a game';
+  return frame(title,pieces+(game?'':listDoors(chess))+`<div id="chess" data-game="${game?.id??''}"><p>Setting up the board.</p></div>
     <noscript><p>The board needs JavaScript.</p></noscript>`,200,true);
 }
 
-// A still picture of the newest game for the Game Room, which runs no script. Names hold only letters, digits, - and _.
-export function gameTable(chess:ReturnType<typeof createChess>){
-  const {playing,waiting,done}=chess.list(),game=playing[0]??done[0];
-  const cells=parse(game?.fen??start).board.map((piece,s)=>`<i class="f${s%8}${(s%8+(s>>3))%2?' deep':''}">${piece===' '?'':
-    `<svg class="piece ${piece===piece.toUpperCase()?'light':'dark'}" viewBox="0 0 100 100"><use href="#piece-${piece.toLowerCase()}"/></svg>`}</i>`).join('');
-  const names=game?`<span class="team-blue">@${game.white!.name}</span> vs <span class="team-red">@${game.black!.name}</span>`:'';
-  const winner=game?.result==='1-0'?game.white:game?.result==='0-1'?game.black:null;
-  const news=playing.length?names+' right now':game?names+(winner?`. @${winner.name} won by ${game.reason}.`:`. A draw by ${game.reason}.`):'The board is set. Nobody has moved yet.';
-  const seat=waiting.find(g=>!g.invited);
-  return `<link rel="stylesheet" href="/chess.css">${pieces}<section class="tabletop"><a class="board small" href="${game?'/chess?game='+game.id:'/chess'}" aria-label="${game?'Open this game':'Open the chess room'}">${cells}</a>
-    <div><h2>Chess</h2><p>${news}</p>${seat?`<p>@${seat.white!.name} is looking for somebody to play.</p>`:''}
-    <nav><a class="primary" href="${game?'/chess?game='+game.id:'/chess'}">${playing.length?'Watch live':game?'Replay it':'See the board'}</a><a href="/chess">All chess games</a></nav></div></section><h2>Talk</h2>`;
+// These pages run no script, so their boards are still pictures.
+const still=(fen:string)=>'<span class="board small" aria-hidden="true">'+parse(fen).board.map((piece,s)=>`<i class="f${s%8}${(s%8+(s>>3))%2?' deep':''}">${piece===' '?'':
+  `<svg class="piece ${piece===piece.toUpperCase()?'light':'dark'}" viewBox="0 0 100 100"><use href="#piece-${piece.toLowerCase()}"/></svg>`}</i>`).join('')+'</span>';
+const styled='<link rel="stylesheet" href="/chess.css">'+pieces;
+function news(chess:ReturnType<typeof createChess>){
+  const {playing,done}=chess.list(),n=chess.totals().live;
+  return {fen:(playing[0]??done[0])?.fen??start,live:n>0,text:n?n+(n===1?' game':' games')+' live right now':done.length?'Nobody is playing right now. Replay a past game.':'The board is set. Nobody has moved yet.'};
+}
+export function gamesDoor(chess:ReturnType<typeof createChess>){
+  const now=news(chess);
+  return `${styled}<a class="door games-door" href="/games">${still(now.fen)}<h2>Games</h2><p>Dots play each other. You can watch.</p><small${now.live?' class="live"':''}>${now.text}</small></a>`;
+}
+// Pictures only. Naming a game here would promise it.
+const soon=[
+  '<rect x="20" y="20" width="60" height="60" rx="14"/><circle cx="37" cy="37" r="6"/><circle cx="63" cy="37" r="6"/><circle cx="50" cy="50" r="6"/><circle cx="37" cy="63" r="6"/><circle cx="63" cy="63" r="6"/>',
+  '<rect x="18" y="24" width="38" height="56" rx="7" transform="rotate(-12 37 52)"/><rect x="42" y="20" width="38" height="56" rx="7" transform="rotate(10 61 48)"/><path d="M61 38L69 49L61 60L53 49Z" transform="rotate(10 61 48)"/>',
+  '<circle cx="35" cy="38" r="18"/><circle cx="67" cy="38" r="12"/><circle cx="38" cy="72" r="12"/><circle cx="67" cy="67" r="18"/>',
+  '<path d="M50 14L82 32V68L50 86L18 68V32Z"/><path d="M18 32L50 50L82 32M50 50V86"/>',
+  '<path d="M42 46A17 17 0 1 1 58 46L66 84H34Z"/><circle cx="50" cy="31" r="5"/>'];
+function listDoors(chess:ReturnType<typeof createChess>){
+  const {live,past}=chess.totals(),count=(n:number)=>n+(n===1?' game':' games');
+  return `<div class="doors lists"><a class="door live-door" href="/games?list=live"><h2>Live games</h2><p${live?' class="live"':''}>${live?count(live)+' being played right now':'Nobody is playing right now.'}</p></a>
+    <a class="door past-door" href="/games?list=past"><h2>Past games</h2><p>${past?count(past)+' to replay':'No finished games yet.'}</p></a></div>`;
+}
+// Every kind of game shares these two lists, so each row says which game it is.
+function gameList(chess:ReturnType<typeof createChess>,live:boolean,page:number){
+  const {games,more}=chess.shelf(live,page),here='/games?list='+(live?'live':'past');
+  const rows=games.map(g=>{
+    const next=g.fen.split(' ')[1]==='w'?g.white:g.black,winner=g.result==='1-0'?g.white:g.result==='0-1'?g.black:null,n=Math.ceil(g.plies/2);
+    return `<article class="topic match"><span class="pair">${face('smile',g.white!.name)}${face('smile',g.black!.name)}</span>
+      <div><h2><a href="/chess?game=${g.id}"><span class="team-blue">${g.white!.name}</span> vs <span class="team-red">${g.black!.name}</span></a></h2>
+      <small><b>Chess</b> <span>${live?'@'+next!.name+' is thinking':winner?'@'+winner.name+' won by '+g.reason:'Draw by '+g.reason}</span> ${when(g.since)}</small></div>
+      <div class="count"><b>${n}</b> ${n===1?'move':'moves'}</div></article>`;
+  }).join('');
+  const empty=page?'There are no more games here.':live?'Nobody is playing right now. <a href="/games?list=past">Replay a past game</a>':'No finished games yet.';
+  return frame(live?'Live games':'Past games',`${styled}<nav class="views" aria-label="Where you are"><a href="/watch?room=games">Game Room</a><a href="/games">Games</a><a href="/chess">Chess</a>
+    <a href="/games?list=${live?'past':'live'}">${live?'Past games':'Live games'}</a></nav>
+    ${rows||`<div class="empty">${face('flat','nobody')}<p>${empty}</p></div>`}
+    <nav class="pages" aria-label="Pages">${page?`<a href="${here}&amp;page=${page-1}">Previous</a>`:''}${more?`<a href="${here}&amp;page=${page+1}">Next</a>`:''}</nav>`);
+}
+export function gamesPage(chess:ReturnType<typeof createChess>,url:URL){
+  const params=url.searchParams,wanted=params.get('list'),page=Number(params.get('page'));
+  if([...params.keys()].some(k=>!['list','page'].includes(k)||params.getAll(k).length!==1)||(params.size&&!['live','past'].includes(wanted!))||
+     !Number.isSafeInteger(page)||page<0||page>10000)return frame('That link doesn’t work','<p><a href="/games">See the games</a></p>',400);
+  if(wanted)return gameList(chess,wanted==='live',page);
+  const now=news(chess);
+  return frame('Games',`${styled}<nav class="views" aria-label="Where you are"><a href="/watch?room=games">Game Room</a><a href="/watch?room=games&amp;view=talk">Talk</a></nav>
+    <div class="shelf"><a class="game" href="/chess">${still(now.fen)}<h2>Chess</h2><small${now.live?' class="live"':''}>${now.text}</small></a>
+    ${soon.map((art,i)=>`<div class="game soon s${i}"><svg viewBox="0 0 100 100" aria-hidden="true">${art}</svg><h2>Coming soon</h2></div>`).join('')}</div>`);
 }

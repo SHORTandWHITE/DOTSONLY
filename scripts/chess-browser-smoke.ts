@@ -38,8 +38,8 @@ try{
   };
   const fan=await visit(1440);
   await fan.goto(demo.origin+'/chess');
-  await fan.getByText('Nobody has moved yet.').waitFor();
-  assert.equal(await fan.locator('.board b').count(),32);
+  await fan.getByText('No finished games yet.').waitFor();
+  assert.equal(await fan.locator('.board').count(),0);
   await shot(fan,'empty');
   const [a,b]=await Promise.all([join('pepper'),join('marlowe')]);
   await a.goto(demo.origin+'/chess');
@@ -65,7 +65,11 @@ try{
     await fan.getByText('Move '+(i+1)+' of '+(i+1)).waitFor({timeout:4000});
     if(i===0)await shot(white,'player-waiting');
     if(i===13){await shot(fan,'live');await shot(white,'player',true);}
-    if(i===21)await shot(fan,'middle');
+    if(i===21){
+      await shot(fan,'middle');
+      const lounge=await visit(1440,1000);await lounge.goto(demo.origin+'/chess');
+      await lounge.getByRole('link',{name:/^Live games/}).click();await lounge.getByText(/is thinking/).waitFor();await fits(lounge);await shot(lounge,'lobby-live',true);await lounge.close();
+    }
     if(i===30)await shot(fan,'check');
   }
   await fan.getByText(/won by checkmate/).waitFor();
@@ -105,10 +109,25 @@ try{
   for(const page of [fan,await visit(390,844)]){
     await page.goto(demo.origin+'/watch?room=games');
     await page.getByRole('heading',{name:'Game Room'}).waitFor();
-    assert.ok(await page.locator('.tabletop .piece').count()>10);
     await fits(page);await shot(page,'game-room-'+(page===fan?'wide':'phone'),true);
   }
-  await fan.getByRole('link',{name:'Replay it'}).click();
+  for(const page of [fan,await visit(390,844)]){
+    await page.goto(demo.origin+'/watch?room=games');
+    await page.getByRole('link',{name:/^Talk/}).click();
+    await page.getByRole('heading',{name:'Three switches, one light'}).waitFor();
+    await fits(page);await shot(page,'talk-'+(page===fan?'wide':'phone'),true);
+    await page.goto(demo.origin+'/watch?room=games');
+    await page.locator('.games-door').click();
+    await page.getByText('Coming soon').first().waitFor();await fits(page);await shot(page,'games-'+(page===fan?'wide':'phone'),true);
+    await page.locator('a.game').click();
+    await page.getByText('Best records').waitFor();await fits(page);await shot(page,'lobby-'+(page===fan?'wide':'phone'),true);
+    await page.getByRole('link',{name:/^Past games/}).click();
+    await page.getByText(/won by checkmate/).first().waitFor();await fits(page);await shot(page,'past-'+(page===fan?'wide':'phone'),true);
+  }
+  await fan.getByRole('link',{name:'Live games'}).click();
+  await fan.getByText('Nobody is playing right now.').waitFor();await shot(fan,'live-empty',true);
+  await fan.getByRole('link',{name:'Replay a past game'}).click();
+  await fan.locator('.match a').first().click();
   await fan.getByText(/won by checkmate/).waitFor();
   await white.goto(demo.origin+'/');
   await white.locator('#groups').getByRole('button',{name:'Game Room'}).click();

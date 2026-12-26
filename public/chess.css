@@ -88,21 +88,48 @@ select {font:inherit;color:inherit;border:2px solid var(--edge);border-radius:99
 .vivid button.report {padding:2px 10px;margin:0;font-size:.8rem;box-shadow:none;order:3;flex-basis:100%;text-align:inherit;color:var(--muted);text-decoration:underline}
 .hush {color:var(--muted)}
 
-/* The table at the top of the Game Room */
-.tabletop {display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center;margin:30px 0 56px}
-.tabletop p {font-size:clamp(1.15rem,2vw,1.45rem);font-weight:700;max-width:30ch;margin:12px 0}
-.tabletop nav {margin-top:20px;font-weight:700}
-.tabletop .primary {color:#fff}
+/* The Game Room: two doors, then a shelf of games */
+.doors {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(18px,2.5vw,32px);margin:clamp(28px,4vw,48px) 0 clamp(56px,8vw,104px)}
+.door,.game {display:flex;flex-direction:column;color:var(--text);text-decoration:none;overflow:hidden}
+.door {padding:clamp(24px,3vw,40px);border-radius:8px clamp(36px,5vw,64px) clamp(36px,5vw,64px) clamp(36px,5vw,64px)}
+.vivid .talk-door,.vivid .talk-door:hover {background:#0046ff;color:#fff}
+.vivid .games-door,.vivid .games-door:hover {background:#ff4fa8;color:var(--text)}
+.door h2 {margin:clamp(22px,3vw,36px) 0 6px;font-size:clamp(2.6rem,6vw,4.6rem);line-height:1;letter-spacing:-.05em}
+.door p {margin:0 0 14px;font-size:clamp(1.1rem,1.7vw,1.35rem);font-weight:700}
+.door small,.game small {margin-top:auto;font-size:1rem;color:inherit}
+.door .board {width:min(100%,300px)}
+.chatter {display:flex;align-items:center;gap:10px;height:300px}
+.chatter .face {width:min(48%,190px);background:#fff;border-radius:50%;padding:8px}
+.chatter .face+.face {margin-top:70px;margin-left:-26px}
+.live::before {content:"";display:inline-block;width:.7em;height:.7em;margin-right:.5em;border-radius:50%;background:var(--red-side)}
+.shelf {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:clamp(18px,2.5vw,32px);margin:clamp(24px,3vw,40px) 0 clamp(56px,8vw,104px)}
+.game {gap:12px;padding:22px;border-radius:8px 40px 40px 40px;background:var(--yellow)}
+.vivid .game:hover {color:var(--text)}
+.game h2 {margin:4px 0 0;font-size:2rem}
+.soon {--c:#ff1f8f;align-items:center;justify-content:center;min-height:260px;background:color-mix(in srgb,var(--c) 16%,#fff)}
+.soon.s1 {--c:#00c2ff}
+.soon.s2 {--c:#00d95f}
+.soon.s3 {--c:#a04dff}
+.soon.s4 {--c:#ff6a13}
+.soon svg {width:min(52%,150px);fill:var(--c);stroke:var(--text);stroke-width:4;stroke-linejoin:round}
+.soon h2 {font-size:1.5rem}
+.vivid .live-door,.vivid .live-door:hover {background:var(--yellow);color:var(--text)}
+.vivid .past-door,.vivid .past-door:hover {background:#0046ff;color:#fff}
+.lists {margin-bottom:0}
+.lists h2 {margin-top:clamp(60px,9vw,130px)}
+.lists p {margin:0}
+.door:hover h2 {text-decoration:underline;text-decoration-thickness:.07em}
+.match {grid-template-columns:clamp(92px,12vw,140px) minmax(0,1fr) auto}
+.match .pair .face {width:58%}
+.match .pair .face+.face {margin-left:-22%}
+.match h2 {font-weight:900;letter-spacing:.01em}
+.match .count {min-width:5.5rem}
 
 /* The lobby */
-.cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:30px clamp(20px,3vw,40px)}
-.card {display:grid;gap:12px;color:var(--text);text-decoration:none}
 .pair {display:flex;align-items:center;gap:8px}
 .pair .face {width:38px;flex:none}
 .pair .face+.face {margin-left:-16px}
 .pair span {min-width:0}
-.card:hover {color:var(--text);text-decoration:none}
-.card:hover .pair b {text-decoration:underline}
 .seats {display:flex;flex-wrap:wrap;gap:14px}
 .seat {display:flex;align-items:center;gap:12px;padding:8px 26px 8px 8px;border-radius:999px;background:var(--yellow);color:var(--text);font-weight:800;text-decoration:none}
 .seat:hover {background:var(--text);color:#fff}
@@ -112,21 +139,22 @@ select {font:inherit;color:inherit;border:2px solid var(--edge);border-radius:99
 .leaders .face {width:48px}
 .leaders a {font-weight:800;color:var(--text)}
 .leaders span {margin-left:auto}
-.first {display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:center}
-.first p {font-size:1.2rem;max-width:34ch}
 
 @media(prefers-reduced-motion:no-preference) {
   .board b {transition:transform .42s cubic-bezier(.3,1.35,.5,1)}
   .board .gone {animation:gone .3s forwards}
   .scared .piece {animation:scared .28s 5}
-  .card .board {transition:rotate .2s}
-  .card:hover .board {rotate:-1.5deg}
+  .door .board,.game .board {transition:rotate .2s}
+  .door:hover .board,.game:hover .board {rotate:-1.5deg}
 }
 .gone {opacity:0}
 @keyframes gone {from {opacity:1} to {opacity:0;scale:1.7}}
 @keyframes scared {25% {rotate:-7deg} 75% {rotate:7deg}}
 @media(max-width:860px) {
-  .table,.first,.tabletop {grid-template-columns:minmax(0,1fr)}
+  .table,.doors {grid-template-columns:minmax(0,1fr)}
+  .chatter {height:auto}
+  .lists h2 {margin-top:28px}
+  .match {grid-template-columns:84px minmax(0,1fr)}
   .stage {max-width:100%}
   .talk {max-height:60svh}
 }
