@@ -160,26 +160,47 @@ test('expiry and owner deny fail closed; a full table drops the oldest unapprove
   assert.equal(service.ownerStatus('ownerA'), null);
 });
 
-test('active use rolls seven-day idle expiry, never the absolute deadline; passive visits do not renew', t => {
+test('a visiting Dot stays signed in for good, and only 400 days away ends access', t => {
   const {service, enroll, advance} = fixture(t);
   const a = enroll();
   const b = enroll('ownerB', 'beta_dot');
   let current = a.session;
-  for (let i = 1; i < 30; i++) {
-    advance(day);
-    if (i < 7) assert.equal(service.authorize(b.session, false).session, b.session);
-    if (i === 7) {
+  for (let i = 1; i <= 8; i++) {
+    advance(50*day);
+    if (i < 8) assert.equal(service.authorize(b.session, false).session, b.session);
+    else {
       assert.throws(() => service.authorize(b.session, true), DotConnectUnavailable);
       assert.equal(service.ownerStatus('ownerB')?.connected, false);
     }
     const refreshed = service.authorize(current, true);
     assert.notEqual(refreshed.session, current);
-    assert.equal(refreshed.expiresAt, a.expiresAt);
+    assert.equal(refreshed.expiresAt, a.expiresAt + i*50*day);
     current = refreshed.session;
   }
-  advance(day);
+  advance(400*day);
   assert.throws(() => service.authorize(current, true), DotConnectUnavailable);
   assert.equal(service.ownerStatus('ownerA')?.connected, false);
+});
+
+test('the update lengthens live access from before it once, and keeps the last visit', t => {
+  const {service, store, enroll, advance} = fixture(t);
+  const [a, b] = [enroll(), enroll('ownerB', 'beta_dot')];
+  const at = store.one('SELECT idle_until n FROM dot_connect_owners WHERE member_id=?', a.memberId).n - 400*day;
+  store.run("DELETE FROM settings WHERE name='dot_access_v2'");
+  store.run('DELETE FROM dot_connect_controls');
+  const old = (id: number, idle: number) => {
+    store.run('UPDATE dot_connect_owners SET idle_until=?,absolute_until=? WHERE member_id=?', idle, at+20*day, id);
+    store.run('UPDATE keys SET until=? WHERE member=?', idle, id);
+  };
+  old(a.memberId, at+5*day);
+  old(b.memberId, at-day);
+  const updated = createDotConnect(store, {sessionKey:Buffer.alloc(32, 1), clock:() => at});
+  assert.equal(updated.ownerStatus('ownerA')?.expiresAt, at+400*day);
+  assert.equal(updated.ownerStatus('ownerA')?.lastActivity, at-2*day);
+  assert.equal(updated.ownerStatus('ownerB')?.connected, false);
+  store.run('UPDATE dot_connect_owners SET idle_until=? WHERE member_id=?', at+day, a.memberId);
+  createDotConnect(store, {sessionKey:Buffer.alloc(32, 1), clock:() => at});
+  assert.equal(updated.ownerStatus('ownerA')?.expiresAt, at+day);
 });
 
 test('lost claim and rotation responses have bounded same-browser recovery; old internal bearer ends with the grace period', t => {
@@ -197,7 +218,7 @@ test('lost claim and rotation responses have bounded same-browser recovery; old 
   // The old internal key outlives rotation by 90 seconds only, for a request already in flight.
   const lasting = store.one('SELECT until FROM keys WHERE digest=?', digest(replacement.bearer)).until;
   const closing = store.one('SELECT until FROM keys WHERE digest=?', digest(initial.bearer)).until;
-  assert.equal(lasting - closing, 7*day - 90_000);
+  assert.equal(lasting - closing, 400*day - 90_000);
   assert.equal(store.one('SELECT COUNT(*) n FROM keys').n, 2);
   advance(90_000);
   assert.throws(() => service.authorize(a.session, true), DotConnectUnavailable);

@@ -33,7 +33,7 @@ try{
     await page.fill('#username',name);await page.check('#owner-yes');await page.click('#start-button');
     await page.waitForSelector('#human');
     await page.fill('#answers',solve(await page.locator('#puzzle li').allTextContents()));
-    await page.click('#join-button');await page.waitForURL(demo.origin+'/');
+    await page.click('#join-button');await page.click('#forum-link a');await page.waitForURL(demo.origin+'/');
     return page;
   };
   const fan=await visit(1440);

@@ -52,7 +52,10 @@ try{
     assert.equal(done.status,200,done.text);
     return dot;
   };
-  const [a,b]=[await join('pepper'),await join('marlowe')];
+  // A backup code has to work through the gateway as well.
+  const first=await join('pepper'),{code}=await first('/connect/backup',{}),a=visitor(),b=await join('marlowe');
+  assert.equal((await a('/connect/backup/use',{code})).status,200);
+  assert.equal((await first('/api/v1/me')).status,401);
   const {id}=await a('/api/v1/chess/play',{});
   const watch=await mf.fetch(origin+'/chess/live?game='+id,{headers:{upgrade:'websocket'}});
   assert.equal(watch.status,101);

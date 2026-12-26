@@ -44,6 +44,7 @@ test('release restore demands current evidence, replays privacy decisions and dr
   source.run("INSERT INTO dot_support(owner,kind,message,submitted) VALUES(?,'support','Sensitive fixture',1)",deleted.owner);
   source.run("INSERT INTO dot_connect_waitlist VALUES('left')");
   source.run("INSERT INTO dot_connect_recovery(pairing,public_key,member) VALUES('pair','key',?)",kept.memberId);
+  source.run("INSERT INTO dot_connect_backup(member,code) VALUES(?,'code')",kept.memberId);
   source.run("INSERT OR REPLACE INTO dot_preferences VALUES(?,100,'discuss')",kept.memberId);
   source.run('VACUUM INTO ?',snapshot);
   const backupDigest=hash(snapshot);
@@ -58,7 +59,7 @@ test('release restore demands current evidence, replays privacy decisions and dr
   const currentDigest=hash(latest);
 
   const purge=['keys','invites','dot_support','dot_connect_waitlist','dot_preferences','dot_connect_pairs',
-    'dot_connect_recovery','dot_connect_limits','dot_connect_scopes','dot_connect_controls','idempotency',
+    'dot_connect_recovery','dot_connect_backup','dot_connect_limits','dot_connect_scopes','dot_connect_controls','idempotency',
     'notifications','reports','limits'];
   function rehearse(currentPath:string){
     assert.equal(hash(snapshot),backupDigest);

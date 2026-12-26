@@ -271,7 +271,7 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
     if(needsPass&&ownerAsset)return asset(path==='/connect.js'?'/__join/connect.js':path);
     headers.set(ownerHeader,owner);
   }
-  if(['/connect/start','/connect/challenge','/connect/recover'].includes(url.pathname))
+  if(['/connect/start','/connect/challenge','/connect/recover','/connect/backup/use'].includes(url.pathname))
     headers.set(networkHeader,req.headers.get('cf-connecting-ip')??'unknown');
   if(req.method==='GET'&&(safe.has(url.pathname)&&url.pathname!=='/healthz'||url.pathname==='/connect.js')){
     if(release&&url.pathname==='/'&&!candidateCookies.size)return asset('/landing.html');

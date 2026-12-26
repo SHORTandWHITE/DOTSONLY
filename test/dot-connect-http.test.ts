@@ -71,9 +71,9 @@ test('recovery after daily rotation removes the old cookie, successor and grace 
   assert.equal((await blank.request('/api/v1/me')).status,200);
 });
 
-test('browser proof replaces only the lost session, with single use, original scope and deadlines',async t=>{
+test('browser proof replaces only the lost session, with single use and original scope',async t=>{
   const {dot,owner,store,blank,handle,proof,identity}=await recoveryFixture(t);
-  const snapshot=()=>store.one('SELECT member_id,idle_until,absolute_until FROM dot_connect_owners');
+  const snapshot=()=>store.one('SELECT member_id FROM dot_connect_owners');
   const before=snapshot();
   const signed=await proof();
   const path='/connect/recover';
@@ -122,7 +122,7 @@ test('recovery refuses expired challenges, owner pause, replacement, signout and
   }
 });
 
-test('recovery cannot extend idle or absolute expiry and rejects suspended accounts',async t=>{
+test('a saved key works after any time away, but never for suspended accounts',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.UTC(2026,11,19)});
   const {store,dot,blank,identity,proof}=await recoveryFixture(t);
   const challenge=()=>blank.post('/connect/challenge',identity);
@@ -130,17 +130,11 @@ test('recovery cannot extend idle or absolute expiry and rejects suspended accou
   store.run('UPDATE members SET suspended=1');
   assert.equal((await blank.post('/connect/recover',p)).status,410);
   store.run('UPDATE members SET suspended=0');
-  const day=86400000;
-  t.mock.timers.tick(7*day);
-  assert.equal((await challenge()).status,410);
-  const x=await recoveryFixture(t);
-  for(let i=0;i<5;i++){
-    t.mock.timers.tick(5*day);
-    assert.equal((await x.dot.request('/api/v1/me')).status,200);
-  }
-  t.mock.timers.tick(5*day);
-  assert.equal((await x.blank.post('/connect/challenge',x.identity)).status,410);
+  t.mock.timers.tick(401*86400000);
   assert.equal((await dot.request('/healthz')).status,401);
+  assert.equal((await challenge()).status,200);
+  assert.equal((await blank.post('/connect/recover',await proof())).status,200);
+  assert.equal((await blank.request('/api/v1/me')).status,200);
 });
 
 // An owner subject here stands in for the verified gateway header. The owner
@@ -580,7 +574,7 @@ test('a pause does not extend a session past its inactivity limit',async t=>{
   const {username}=await enroll();
   const path='/connect/owner/pause';
   assert.equal((await owner.post(path,{username,paused:true})).status,200);
-  t.mock.timers.tick(7*86400000);
+  t.mock.timers.tick(400*86400000);
   assert.equal((await owner.post(path,{username,paused:false})).status,400);
   assert.equal((await dot.request('/api/v1/me')).status,401);
 });

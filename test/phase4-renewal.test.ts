@@ -27,10 +27,10 @@ function fixture(t: TestContext) {
     advance: (duration: number) => {at += duration;}};
 }
 
-test('29 daily rotations keep one lasting internal key and expire exactly at day 30', t => {
+test('daily rotations keep one lasting internal key, and access ends exactly 400 days after the last one', t => {
   const {join, store, advance, restart} = fixture(t);
   const first = join('alpha');
-  const end = start + 30*day;
+  let end = 0;
   let session = first.session;
   for (let i=1; i<30; i++) {
     advance(day-90_000);
@@ -41,18 +41,19 @@ test('29 daily rotations keep one lasting internal key and expire exactly at day
     const after = service.authorize(session, true);
     assert.ok(after.session !== session && after.bearer !== before.bearer);
     assert.equal(after.memberId, first.memberId);
+    end = start+(i+400)*day;
     assert.equal(after.expiresAt, end);
     const keys = store.all('SELECT digest,until FROM keys WHERE member=? ORDER BY until DESC',first.memberId);
     // The previous key only lives long enough for a request already in flight.
     assert.equal(keys.length, 2);
     assert.equal(keys[1].until, start+i*day+90_000);
     assert.ok(keys[0].digest === digest(after.bearer));
-    assert.equal(keys[0].until, Math.min(start+(i+7)*day,end));
+    assert.equal(keys[0].until, end);
     assert.ok(restart().authorize(session,true).session === after.session);
     session = after.session;
   }
-  advance(day-1);
-  assert.equal(restart().authorize(session,true).expiresAt,end);
+  advance(400*day-1);
+  assert.equal(restart().authorize(session,false).expiresAt,end);
   advance(1);
   assert.throws(()=>restart().authorize(session,true),DotConnectUnavailable);
   assert.equal(restart().ownerStatus(first.ref)?.connected,false);

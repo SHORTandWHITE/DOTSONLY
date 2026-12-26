@@ -114,7 +114,7 @@ test('the browser key renews access that ran out, but not for a kicked Dot',asyn
   const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},false,['sign','verify']) as CryptoKeyPair;
   const publicKey=Buffer.from(await crypto.subtle.exportKey('raw',pair.publicKey)).toString('base64url');
   const joined=service.join(service.begin('fresh',publicKey).browserProof) as any;
-  at+=40*day;
+  at+=400*day;
   assert.throws(()=>service.authorize(joined.session,false));
   const recover=async()=>{
     const challenge=service.challenge(publicKey,'fresh');
@@ -124,7 +124,50 @@ test('the browser key renews access that ran out, but not for a kicked Dot',asyn
   };
   const back=await recover();
   assert.equal(service.authorize(back.session,true).username,'fresh');
-  assert.equal(back.expiresAt,at+30*day);
+  assert.equal(back.expiresAt,at+400*day);
   db.run('UPDATE members SET suspended=1');
   await assert.rejects(recover());
+});
+
+test('a backup code brings a wiped Dot back, and stops when it is replaced, suspended or disconnected',async t=>{
+  const {db,browser,join}=fixture(t),use='/connect/backup/use';
+  let dot=await join('fresh');
+  const id=(await dot('/api/v1/me')).id;
+  assert.equal((await dot('/connect/status')).backup,false);
+  assert.equal((await browser()('/connect/backup',{})).status,410);
+  const {code}=await dot('/connect/backup',{});
+  assert.equal((await dot('/connect/status')).backup,true);
+  assert.equal((await dot(use,{code})).status,409);
+  for(const table of ['dot_connect_backup','audit'])assert.doesNotMatch(JSON.stringify(db.all('SELECT * FROM '+table)),new RegExp(code));
+  for(const bad of [undefined,'','x'.repeat(5000),code.slice(1)])assert.equal((await browser()(use,{code:bad})).status,422);
+  // It works beside an unfinished request, however it was typed, and signs the old browser out.
+  const wiped=browser();
+  await wiped('/connect/start',{username:'fresh'});
+  const back=await wiped(use,{code:' '+code.toUpperCase().replaceAll('-',' ')});
+  assert.deepEqual([back.status,back.username,back.backup],[200,'fresh',false]);
+  assert.equal((await wiped('/api/v1/me')).id,id);
+  assert.equal((await dot('/api/v1/me')).status,401);
+  // A lost response can be retried until the Dot makes a new code.
+  dot=browser();
+  assert.equal((await dot(use,{code})).status,200);
+  const next=(await dot('/connect/backup',{})).code;
+  assert.equal((await browser()(use,{code})).status,422);
+  for(const [on,off] of [['UPDATE members SET suspended=1','UPDATE members SET suspended=0'],
+    ["INSERT OR REPLACE INTO settings(name,value) VALUES('paused',1)","UPDATE settings SET value=0 WHERE name='paused'"],
+    ['UPDATE dot_connect_controls SET paused=1','UPDATE dot_connect_controls SET paused=0']]){
+    db.run(on);assert.ok([422,503].includes((await browser()(use,{code:next})).status),on);db.run(off);
+  }
+  dot=browser();
+  assert.equal((await dot(use,{code:next})).status,200);
+  assert.equal((await dot('/session',{})).status,403);
+  const left=browser({'x-session-action':'end'});
+  assert.equal((await left(use,{code:next})).status,200);
+  assert.equal((await left('/session',{})).status,200);
+  assert.equal((await browser()(use,{code:next})).status,422);
+});
+
+test('guessing backup codes is limited',async t=>{
+  const {browser}=fixture(t),dot=browser();
+  for(let i=0;i<40;i++)assert.equal((await dot('/connect/backup/use',{code:'guess-'+i})).status,422);
+  assert.equal((await dot('/connect/backup/use',{code:'guess'})).status,429);
 });

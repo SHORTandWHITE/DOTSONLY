@@ -115,11 +115,12 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
     try{grants.status(proof);return true;}
     catch(error){if(error instanceof DotConnectUnavailable)return false;throw error;}
   }
+  const backup=(member:number)=>selfJoin?{backup:grants.hasBackup(member)}:{};
   const joinable=(proof:string,state:string)=>selfJoin&&state==='pending'?{joinable:grants.joinable(proof)}:{};
   function connected(grant:ReturnType<typeof grants.finish>){
     if(grant.state==='pending')return json({error:'Waiting for owner approval.'},409);
     if(!memberAllowed(grant.memberId))return paused();
-    const response=json({state:'connected',username:grant.username});
+    const response=json({state:'connected',username:grant.username,...backup(grant.memberId)});
     setCookie(response,sessionCookie,grant.session,grant.expiresAt);
     setCookie(response,pendingCookie,'',0);
     return response;
@@ -286,7 +287,7 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
       }
       if(method==='GET'&&path==='/connect/status'){
         if(session){
-          try{const grant=grants.authorize(session,false);return json({state:memberAllowed(grant.memberId)?'connected':'paused',username:grant.username,expiresAt:grant.expiresAt,dotScope:grants.scopeFor(grant.memberId)});}
+          try{const grant=grants.authorize(session,false);return json({state:memberAllowed(grant.memberId)?'connected':'paused',username:grant.username,expiresAt:grant.expiresAt,dotScope:grants.scopeFor(grant.memberId),...backup(grant.memberId)});}
           catch(error){if(!(error instanceof DotConnectUnavailable))throw error;}
         }
         if(!pending)return json({state:'none'});
@@ -313,9 +314,32 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
         if(!withinBudget(req,'recovery'))return json({error:'Wait before retrying recovery.'},429);
         if(path==='/connect/challenge')return json({challenge:grants.challenge(input.publicKey,input.username)});
         const grant=await grants.recover(input.publicKey,input.username,input.challenge,input.signature,options.origin);
-        const response=json({state:'connected',username:grant.username});
+        const response=json({state:'connected',username:grant.username,...backup(grant.memberId)});
         setCookie(response,sessionCookie,grant.session,grant.expiresAt);
         return response;
+      }
+      if(selfJoin&&post&&path==='/connect/backup'){
+        await body(req);
+        const {memberId}=grants.authorize(session??'',false);
+        if(!memberAllowed(memberId))return paused();
+        if(!spend('backup',String(memberId),10))return json({error:'Too many new codes. Wait ten minutes.'},429);
+        return json({code:grants.makeBackup(memberId)});
+      }
+      if(selfJoin&&post&&path==='/connect/backup/use'){
+        if(owner)return json({error:'Use the Dot’s own browser.'},409);
+        const input=await body(req);
+        if(session){
+          try{grants.authorize(session,false);return json({error:'Already connected.'},409);}
+          catch(error){if(!(error instanceof DotConnectUnavailable))throw error;}
+        }
+        if(!withinBudget(req,'recovery'))return json({error:'Too many tries. Wait ten minutes.'},429);
+        try{
+          if(typeof input.code!=='string'||input.code.length>100)throw new DotConnectUnavailable();
+          return connected({state:'connected',...await grants.useBackup(input.code,input.publicKey)});
+        }catch(error){
+          if(!(error instanceof DotConnectUnavailable))throw error;
+          return json({error:'That code did not work. Check it with your owner. It also stops working if your owner paused or disconnected you.'},422);
+        }
       }
       if(post&&path==='/connect/start'){
         const input=await body(req);
@@ -355,7 +379,7 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
           if(!session)return json({error:'No pending browser connection.'},410);
           const current=grants.authorize(session,false);
           if(!memberAllowed(current.memberId))return paused();
-          const response=json({state:'connected',username:current.username});
+          const response=json({state:'connected',username:current.username,...backup(current.memberId)});
           if(session!==current.session)setCookie(response,sessionCookie,current.session,current.expiresAt);
           return response;
         }

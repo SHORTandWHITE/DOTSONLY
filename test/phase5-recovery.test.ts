@@ -70,6 +70,7 @@ test('private candidate SQLite recovery preserves history but invalidates snapsh
     db.run('UPDATE invites SET revoked=1');
     db.run('DELETE FROM dot_connect_pairs');
     db.run('DELETE FROM dot_connect_recovery');
+    db.run('DELETE FROM dot_connect_backup');
     db.run('DELETE FROM dot_connect_limits');
     db.run(`UPDATE dot_connect_owners SET session_hash=NULL, previous_hash=NULL, previous_until=NULL,
       rotated=NULL, bearer_hash=NULL, idle_until=NULL, absolute_until=NULL`);

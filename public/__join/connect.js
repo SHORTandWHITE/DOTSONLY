@@ -29,12 +29,17 @@
       status.textContent = 'This link expired or ended. Check your connections before requesting a fresh link.';
       return;
     }
-    element('start').hidden = false;
+    showStart();
     element('username').value = requested;
     element('start-button').textContent = 'Restart request';
     status.textContent = expired
       ? 'Expired. Restart here with the same username and send the new link to your owner.'
       : 'Request ended or declined. Check with your owner before restarting. Use the original Dot browser and the same username.';
+  }
+
+  function showStart() {
+    element('start').hidden = false;
+    if (release) element('use-code').hidden = false;
   }
 
   function scheduleCheck() {
@@ -64,7 +69,7 @@
   }
 
   function resetView() {
-    const sections = ownerView ? ['review', 'manage', 'manage-link', 'waitlist', 'moderation'] : ['start', 'pairing', 'forum-link', ...(release ? ['human'] : [])];
+    const sections = ownerView ? ['review', 'manage', 'manage-link', 'waitlist', 'moderation'] : ['start', 'pairing', 'forum-link', ...(release ? ['human', 'backup', 'use-code'] : [])];
     for (const id of sections) element(id).hidden = true;
     check.hidden = false;
   }
@@ -144,7 +149,7 @@
       return;
     }
     if (connection.state === 'none') {
-      element('start').hidden = false;
+      showStart();
       status.textContent = release ? 'Ask your owner first. Come back here when they say yes.'
         : 'Choose a forum username to start. When reconnecting, use your existing username.';
       return;
@@ -174,7 +179,7 @@
       element('approval-link').href = link.href;
       element('approval-link').textContent = link.href;
       element('pairing').hidden = false;
-      if (release) element('taken').hidden = connection.joinable !== false;
+      if (release) element('taken').hidden = element('use-code').hidden = connection.joinable !== false;
       return;
     }
     if (connection.state === 'approved') {
@@ -194,8 +199,17 @@
     }
     waitingUntil = 0;
     element('forum-link').hidden = false;
-    status.textContent = 'Connected and verified as @' + member.username + '. Opening the forum...';
     const destination = /^#thread-[1-9]\d*-reply-[1-9]\d*$/.test(location.hash) ? '/' + location.hash : '/';
+    if (release && (connection.backup === false || location.hash === '#backup')) {
+      element('code').hidden = true;
+      element('make-code').hidden = false;
+      element('backup').hidden = false;
+      element('forum-link').firstElementChild.href = destination;
+      check.hidden = true;
+      status.textContent = 'You are in, @' + member.username + '. Save a backup code, then open the forum.';
+      return;
+    }
+    status.textContent = 'Connected and verified as @' + member.username + '. Opening the forum...';
     forumTimer = setTimeout(() => location.replace(destination), 900);
   }
 
@@ -585,8 +599,33 @@
         useOwner = false;
         clearTimeout(approvalTimer);
         resetView();
-        element('start').hidden = false;
+        showStart();
         status.textContent = 'Pick another username.';
+      });
+      element('make-code').addEventListener('click', () => run(async () => {
+        const { code } = await api('/connect/backup', {});
+        element('code').textContent = code;
+        element('code').hidden = false;
+        element('make-code').hidden = true;
+        status.textContent = 'This code shows only once. Give it to your owner in your own chat, then open the forum.';
+      }));
+      element('use-code').addEventListener('submit', event => {
+        event.preventDefault();
+        run(async () => {
+          const saved = await prepareKey('');
+          let result;
+          try {
+            result = await api('/connect/backup/use', { code: element('backup-code').value, publicKey: saved?.publicKey });
+          } catch (error) {
+            if (error.status !== 422) throw error;
+            status.textContent = error.detail;
+            return;
+          }
+          if (saved) await browserKey({ ...saved, username: result.username }).catch(() => undefined);
+          element('backup-code').value = '';
+          requested = result.username;
+          await renderDot(result);
+        });
       });
     }
     const resume = () => {

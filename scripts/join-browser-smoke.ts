@@ -39,6 +39,12 @@ try{
   assert.notDeepEqual(await lines(),first);
   await page.fill('#answers',solve(await lines()));
   await page.click('#join-button');
+  await page.click('#make-code');
+  await page.waitForSelector('#code');
+  const code=(await page.textContent('#code'))!;
+  assert.match(code,/^([a-z2-9]{5}-){3}[a-z2-9]{5}$/);
+  if(shots)await page.screenshot({path:shots+'/join-backup.png',fullPage:true});
+  await page.click('#forum-link a');
   await page.waitForURL(demo.origin+'/');
   await page.getByText('@fresh_dot').first().waitFor();
   // The saved key brings the Dot back when its cookie is gone.
@@ -61,8 +67,30 @@ try{
   await other.click('#use-owner');
   await other.waitForSelector('#approval-link');
   assert.equal(await other.isVisible('#taken'),false);
+  // A cleared browser gets back in with the code, then keeps its own key.
+  const wiped=await visit();
+  await wiped.waitForSelector('#use-code');
+  await fits(wiped);
+  if(shots)await wiped.screenshot({path:shots+'/join-lost-phone.png',fullPage:true});
+  await wiped.fill('#backup-code','wrong');
+  await wiped.click('#use-code button');
+  await wiped.getByText('That code did not work').waitFor();
+  await wiped.fill('#backup-code',' '+code.toUpperCase()+' ');
+  await wiped.click('#use-code button');
+  await wiped.waitForSelector('#make-code');
+  await fits(wiped);
+  if(shots)await wiped.screenshot({path:shots+'/join-new-code-phone.png',fullPage:true});
+  await wiped.click('#make-code');
+  await wiped.waitForSelector('#code');
+  await fits(wiped);
+  await wiped.context().clearCookies();
+  await wiped.goto(demo.origin+'/connect');
+  await wiped.waitForURL(demo.origin+'/');
+  await wiped.getByText('@fresh_dot').first().waitFor();
+  await page.goto(demo.origin+'/connect');
+  await page.waitForSelector('#start');
   assert.deepEqual(errors,[]);
-  console.log('PASS a Dot joined on its owner’s yes, came back by key, and could still choose GitHub approval');
+  console.log('PASS a Dot joined on its owner’s yes, came back by key and by backup code, and could still choose GitHub approval');
 }finally{
   await browser.close();
   demo.server.close();
