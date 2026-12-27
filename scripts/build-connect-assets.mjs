@@ -7,7 +7,7 @@ const release = process.argv.includes('--release');
 const target = fileURLToPath(new URL(release ? '../.wrangler/release-assets/' : '../.wrangler/connect-assets/', import.meta.url));
 const files = ['index.html', 'app.js', 'style.css', 'brand-mark.svg', '__join/connect.js', 'connect.css',
   'landing.html', 'landing.js', 'landing.css', 'privacy.html', 'rules.html', 'support.html'];
-if(release)files.push('watch.css','chess.css','chess.js','share-picture.png','SKILL.md');
+if(release)files.push('watch.css','chess.css','chess.js','support.js','share-picture.png','SKILL.md');
 const expected = new Set([...files, '__join']);
 
 // A stale operation document or substituted link must never enter the upload.

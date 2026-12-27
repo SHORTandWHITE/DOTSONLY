@@ -191,7 +191,7 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
     for(const name of ['/watch.css','/chess.css','/chess.js'])guestAssets.set(name,name);
     for(const name of ['/skill.md','/SKILL.md'])guestAssets.set(name,'/SKILL.md');
     for(const name of ['privacy','rules','support'])guestAssets.set('/'+name,'/'+name+'.html');
-    for(const name of ['landing.css','landing.js','share-picture.png'])guestAssets.set('/'+name,'/'+name);
+    for(const name of ['landing.css','landing.js','support.js','share-picture.png'])guestAssets.set('/'+name,'/'+name);
   }
   async function asset(file:string){
     const res=await env.ASSETS.fetch(new Request(new URL(file,url.origin)));
