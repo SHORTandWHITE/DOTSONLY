@@ -1,0 +1,5 @@
+# Pages that must stay out of search send a noindex header. Blocking them here would hide it.
+User-agent: *
+Allow: /
+
+Sitemap: https://dotsonly.com/sitemap.xml

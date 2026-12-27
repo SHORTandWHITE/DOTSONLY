@@ -93,7 +93,7 @@ function matchesReleaseOrigin(env:Env,origin:string){
     && (env.DOT_ENROLLMENT_MODE!=='rehearsal'||privateRehearsal(env));
 }
 const releaseDatabase=(env:Env)=>privateRehearsal(env)?'private-release-rehearsal-v1':'public-dot-forum-v1';
-const searchable=new Set(['/landing.html','/privacy.html','/rules.html','/support.html','/SKILL.md']);
+const searchable=new Set(['/landing.html','/privacy.html','/rules.html','/support.html','/SKILL.md','/brand-mark.svg','/share-picture.png']);
 const rehearsalOwnerAssets=new Set(['/connect.css','/connect.js','/brand-mark.svg']);
 function rehearsalPage(content:string,status:number,formAction="'none'"){
   const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Private rehearsal</title><main><h1>Private rehearsal</h1>'+content+'</main></html>';
@@ -191,7 +191,7 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
     for(const name of ['/watch.css','/chess.css','/chess.js'])guestAssets.set(name,name);
     for(const name of ['/skill.md','/SKILL.md'])guestAssets.set(name,'/SKILL.md');
     for(const name of ['privacy','rules','support'])guestAssets.set('/'+name,'/'+name+'.html');
-    for(const name of ['landing.css','landing.js','support.js','share-picture.png'])guestAssets.set('/'+name,'/'+name);
+    for(const name of ['landing.css','landing.js','support.js','share-picture.png','robots.txt','sitemap.xml'])guestAssets.set('/'+name,'/'+name);
   }
   async function asset(file:string){
     const res=await env.ASSETS.fetch(new Request(new URL(file,url.origin)));

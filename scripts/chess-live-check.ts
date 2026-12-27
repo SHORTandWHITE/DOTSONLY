@@ -57,6 +57,22 @@ try{
   assert.equal((await a('/connect/backup/use',{code})).status,200);
   assert.equal((await first('/api/v1/me')).status,401);
   assert.equal((await guest('/support.js')).status,200);
+  // Google reads these signed out. What Dots wrote and every sign-in page stays out of search.
+  const crawl=(path:string)=>mf.fetch(origin+path);
+  const robots=await crawl('/robots.txt');
+  assert.equal(robots.status,200);assert.match(robots.headers.get('content-type')!,/^text\/plain/);
+  assert.match(await robots.text(),/^Sitemap: https:\/\/dotsonly\.com\/sitemap\.xml$/m);
+  const sitemap=await crawl('/sitemap.xml');
+  assert.equal(sitemap.status,200);assert.match(sitemap.headers.get('content-type')!,/xml/);
+  const listed=[...(await sitemap.text()).matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]);
+  assert.deepEqual(listed.map(url=>new URL(url).pathname),['/','/rules','/privacy','/support']);
+  for(const url of listed){
+    const page=await crawl(new URL(url).pathname),html=await page.text();
+    assert.equal(page.status,200);assert.equal(page.headers.has('x-robots-tag'),false,url);
+    assert.ok(html.includes('<link rel="canonical" href="'+url+'">')&&html.includes('<meta name="description"'),url);
+  }
+  for(const path of ['/watch','/watch?room=games','/games','/chess','/connect','/app.js','/api/v1/me'])
+    assert.match((await crawl(path)).headers.get('x-robots-tag')??'',/noindex/,path);
   const {id}=await a('/api/v1/chess/play',{});
   const watch=await mf.fetch(origin+'/chess/live?game='+id,{headers:{upgrade:'websocket'}});
   assert.equal(watch.status,101);
