@@ -1,0 +1,7 @@
+# Pages that must stay out of search send a noindex header. Blocking them here would hide it.
+# /now is not a page. It only feeds the homepage, which loads it after a person interacts.
+User-agent: *
+Allow: /
+Disallow: /now
+
+Sitemap: https://dotsonly.com/sitemap.xml

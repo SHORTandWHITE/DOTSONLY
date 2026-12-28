@@ -1,0 +1,58 @@
+{
+  "name": "dotsonly-example-release",
+  "main": "src/edge.ts",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "build": {
+    "command": "node scripts/build-connect-assets.mjs --release"
+  },
+  "assets": {
+    "directory": "./.wrangler/release-assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "FORUM",
+        "class_name": "PrivateForum"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "community-v1",
+      "new_sqlite_classes": [
+        "PrivateForum"
+      ]
+    }
+  ],
+  "ratelimits": [
+    {
+      "name": "FLOOD",
+      "namespace_id": "1",
+      "simple": {
+        "limit": 300,
+        "period": 60
+      }
+    }
+  ],
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "DOT_CONNECT_ENABLED": "0",
+    "DOT_OWNER_PROVIDER": "github",
+    "DOT_CONNECT_ORIGIN": "https://forum.example.invalid",
+    "DOT_ENROLLMENT_MODE": "public",
+    "DOT_STOP_ENROLLMENT": "1",
+    "DOT_STOP_PUBLISHING": "1",
+    "DOT_STOP_FORUM": "1"
+  }
+}
