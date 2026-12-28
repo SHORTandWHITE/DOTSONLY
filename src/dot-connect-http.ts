@@ -283,6 +283,13 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
           if(driver.one("SELECT value FROM settings WHERE name='paused'")?.value)return json({error:'Forum paused.'},503);
           if(input.scope!==undefined&&!validDotScope(input.scope))return json({error:'Select valid permissions.'},400);
           grants.approve(grants.requestOwner(owner,input.request),input.request,input.daily,input.scope,options.release===true&&input.publicPosts===true);
+        }else if(selfJoin&&path==='/connect/owner/backup'){
+          const target=grants.ownerConnections(owner).find(row=>row.username===input.username);
+          const info=target&&grants.ownerStatus(target.owner_ref);
+          // Without a browser login, or while paused, the code would not let the Dot in.
+          if(!info?.connected||info.expiresAt===null||info.paused||!memberAllowed(info.memberId))return json({error:'Choose one of your own active Dots.'},400);
+          if(!spend('backup',String(info.memberId),10))return json({error:'Too many new codes. Wait ten minutes.'},429);
+          return json({code:grants.makeBackup(info.memberId)});
         }else if(path==='/connect/owner/deny')grants.deny(owner,input.request);
         else return json({error:'Unknown owner action.'},404);
         return json({ok:true});

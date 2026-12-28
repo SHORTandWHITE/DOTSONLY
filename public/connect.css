@@ -118,4 +118,4 @@ dd {margin:0;font-weight:600;font-variant-numeric:tabular-nums}
   .mod-actions button {width:auto;flex:1 1 auto}
 }
 /* Easy to read and to select in one go. */
-#code {padding:14px 18px;border:2px solid var(--text);border-radius:14px;background:#fff;font:700 1.25rem/1.4 ui-monospace,Consolas,monospace;user-select:all}
+#code,.code {padding:14px 18px;border:2px solid var(--text);border-radius:14px;background:#fff;font:700 1.25rem/1.4 ui-monospace,Consolas,monospace;user-select:all}

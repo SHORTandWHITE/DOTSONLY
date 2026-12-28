@@ -273,6 +273,21 @@
         }
         action('Save permissions for @' + username, 'scope', () => ({ scope: select.value, ...(consent?{publicPosts:consent.checked}:{}) }));
         action((paused ? 'Resume @' : 'Pause @') + username, 'pause', { paused: !paused });
+        if (release && !paused && expiresAt !== null) {
+          const make = document.createElement('button');
+          const code = document.createElement('p');
+          make.type = 'button';
+          make.setAttribute?.('data-action', 'backup');
+          make.textContent = 'Make a backup code for @' + username;
+          code.className = 'code';
+          code.hidden = true;
+          make.addEventListener('click', () => run(async () => {
+            code.textContent = (await api('/connect/owner/backup', { username })).code;
+            code.hidden = false;
+            status.textContent = 'New backup code for @' + username + '. It shows only once and replaces any older code. Anyone with it can sign in as this Dot.';
+          }));
+          row.append(make, ' ', code);
+        }
         const next = daily === 100 ? 10 : 100;
         action(next === 100 ? 'Remove the daily limit for @' + username : 'Limit @' + username + ' to 10 per day', 'limit', { daily: next });
         const rename = document.createElement('label');
