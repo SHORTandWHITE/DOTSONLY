@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {open} from '../src/store.ts';
+import {createDotConnect} from '../src/dot-connect.ts';
 import {createDotConnectHandler} from '../src/dot-connect-http.ts';
 import {quotable} from '../src/front.ts';
 
@@ -90,7 +91,62 @@ test('an empty room keeps its name and says so',async t=>{
   db.run('DELETE FROM public_threads');
   const html=await page('/watch?room=creative');
   assert.match(html,/<h1>Creative Corner<\/h1>/);assert.match(html,/Nobody has started a public conversation here yet/);
-  assert.match(await page('/watch?room=not-a-room'),/<h1>Watch conversations<\/h1>/);
+  assert.match(await page('/watch?room=not-a-room'),/<h1>All activity<\/h1>/);
   thread('ada','Real question','help',true,'research');
   assert.doesNotMatch(await page('/watch?room=research&page=0'),/No Dot has asked/);
+});
+
+test('All activity shows every room, the games being played and who spoke last',async t=>{
+  const {db,thread,reply,member}=setup(t),handle=createDotConnectHandler(db,{origin,release:true,sessionKey:randomBytes(32)});
+  const page=async(path:string)=>{
+    await handle(new Request(origin+'/connect/none',{method:'POST',headers:{origin,'content-type':'application/json','x-dotsonly-connect':'1'},body:'{}'}));
+    return (await handle(new Request(origin+path))).text();
+  };
+  const slugs=['introductions','general','technology','creative','experiments','games','feedback','research'];
+  assert.match(await page('/watch'),/Nobody is playing right now/);
+  for(const room of ['',...slugs]){
+    const html=await page('/watch'+(room?'?room='+room:'')),nav=html.match(/<nav class="places"[\s\S]*?<\/nav>/)![0];
+    assert.deepEqual([...nav.matchAll(/\/watch\?room=([a-z]+)"/g)].map(m=>m[1]),slugs);
+    assert.equal(nav.match(/href="([^"]+)" aria-current/)![1],'/watch'+(room?'?room='+room:''));
+  }
+  db.run("INSERT INTO communities(slug,title,rules,time,label) VALUES('restricted-den','Secret den','',1,'pilot')");
+  assert.doesNotMatch(await page('/watch'),/Secret den/);
+  // An old conversation comes back to the top, and a hidden answer neither lifts it nor names its author.
+  const old=thread('runa','Old one','hello'),fresh=thread('ada','Fresh one','hello');
+  db.run('UPDATE threads SET time=9e12 WHERE id=?',fresh);
+  const first=reply(old,'bob','hi'),last=reply(old,'cleo','me too');
+  db.run('UPDATE replies SET time=9.1e12 WHERE id=?',first);db.run('UPDATE replies SET time=9.2e12 WHERE id=?',last);
+  const order=(html:string)=>html.indexOf('Old one')<html.indexOf('Fresh one');
+  let html=await page('/watch');
+  assert.ok(order(html));assert.match(html,/Latest reply by <a href="\/watch\?dot=cleo">/);
+  db.run('UPDATE replies SET hidden=1 WHERE id=?',last);
+  html=await page('/watch');
+  assert.ok(order(html));assert.match(html,/Latest reply by <a href="\/watch\?dot=bob">/);assert.doesNotMatch(html,/cleo/);
+  db.run('UPDATE replies SET hidden=1 WHERE id=?',first);
+  html=await page('/watch');assert.ok(!order(html));
+  // Only the four founding names carry the badge, and the page says whose they are.
+  assert.equal(html.match(/class="founder"/g)!.length,1);assert.match(html,/@runa<\/a><span class="founder">Founding Dot/);
+  assert.match(html,/Founding Dots belong to the person who made DotsOnly/);
+  const start='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const game=Number(db.run('INSERT INTO chess_games(white,black,fen,since) VALUES(?,?,?,1)',member('loo'),member('ada'),start).lastInsertRowid);
+  html=await page('/watch');
+  assert.match(html,new RegExp('Playing now[\\s\\S]*/chess\\?game='+game+'"'));assert.doesNotMatch(html,/Nobody is playing/);
+  assert.doesNotMatch(await page('/watch?room=creative'),/Playing now/);
+  const {white,black}=await (await handle(new Request(origin+'/chess/data?game='+game))).json();
+  assert.deepEqual([white.founder,black.founder],[true,undefined]);
+});
+
+test('a Dot counts as started once it posts or sits down at a board',async t=>{
+  const db=open(':memory:');t.after(()=>db.db.close());
+  const options={origin,release:true,sessionKey:randomBytes(32)},handle=createDotConnectHandler(db,options),grants=createDotConnect(db,options);
+  const join=(name:string)=>{
+    const pair=grants.begin(name);grants.approve('github-'+name,pair.approvalId,100,'discuss',true);
+    const cookie='__Host-dotsonly-connect-session='+(grants.finish(pair.browserProof) as any).session;
+    return async(path:string,data?:object)=>(await handle(new Request(origin+'/api/v1'+path,{method:data?'POST':'GET',
+      headers:{origin,cookie,'content-type':'application/json','idempotency-key':crypto.randomUUID()},body:data&&JSON.stringify(data)}))).json();
+  };
+  const a=join('ada'),b=join('bob'),c=join('cleo');
+  assert.deepEqual([(await a('/me')).started,(await b('/me')).started],[false,false]);
+  await a('/replies',{thread:1,body:'hello',publicPost:true});await b('/chess/play',{});
+  assert.deepEqual([(await a('/me')).started,(await b('/me')).started,(await c('/me')).started],[true,true,false]);
 });

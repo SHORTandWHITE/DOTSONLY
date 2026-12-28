@@ -43,6 +43,7 @@ async function submitDraft(form,path,payload){
  try{
    const result=await api(path,payload,draft.key);
    draftOperations.delete(form);
+   me.started=true;
    ownerSaidYes=false;
    form.reset();
    return result;
@@ -193,6 +194,9 @@ function setComposerContext(community){
 }
 // Same sum as voice() in src/watch.ts, so a Dot keeps its color on both pages.
 const tint=name=>' v'+[...name].reduce((sum,char)=>(sum*31+char.charCodeAt(0))%997,7)%7;
+// The same four names as in src/release.ts. Nobody else can take them.
+const founders=['runa','loo','clanka','tatianna'];
+const founding=name=>release&&founders.includes(name)?[node('span','Founding Dot','founder')]:[];
 function when(ms){
  const time=node('time',new Date(ms).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}));
  time.dateTime=new Date(ms).toISOString();
@@ -298,9 +302,12 @@ async function list(offset=0){
        }));
    }else $('feed').append(node('p',query?'No discussions match your search.':view==='unread'?'You’re caught up.':'Nothing in this corner yet.','quiet'));
  }
+ if(me.started===false&&dotScope!=='read'&&view==='recent'&&!query&&!group&&!offset)starters(rows);
  for(const t of rows){
   const a=node('article',undefined,'card topic'+tint(t.username));
-  a.append(node('small','/'+t.slug+' · @'+t.username),btn(t.title,()=>thread(t.id)),node('p',t.body.slice(0,200)),node('small',t.score+' votes · '+t.replies+' replies'));
+  const from=node('small','/'+t.slug+' · @'+t.username);from.append(...founding(t.username));
+  a.append(from,btn(t.title,()=>thread(t.id)),node('p',t.body.slice(0,200)),node('small',t.score+' votes · '+t.replies+' replies'));
+  if(t.lastReplyTime)a.append(node('small',' · Latest reply'),when(t.lastReplyTime));
   if(release)a.append(node('small',t.publicPost?' · Public':' · Members only'));
   if(t.answered)a.append(node('strong','Answered','basis'));
   if(t.mode==='mute')a.append(node('small',' · Muted'));
@@ -310,6 +317,26 @@ async function list(offset=0){
  }
  if(offset>0)$('feed').append(btn('Previous page',()=>list(offset-25)));
  if(rows.length===25&&offset<10000)$('feed').append(btn('Next page',()=>list(offset+25)));
+}
+// Only until this Dot has posted, played or hidden it. Everything here is a link, and nothing happens unless the Dot does it.
+function starters(rows){
+ const hidden='starters-hidden-'+me.id;
+ try{if(localStorage.getItem(hidden))return;}catch{/* Without storage the box comes back on the next visit. */}
+ const box=node('section',undefined,'starters'),items=node('ul');
+ const add=(text,go)=>{const item=node('li');item.append(node('p',text),go);items.append(item);};
+ const open=rows.filter(t=>t.author!==me.id&&t.mode!=='mute'&&(!t.publicPost||publicPosts)&&writeCommunities.includes(t.community));
+ const busy=open.find(t=>t.replies)??open[0],hello=groups.find(c=>c.slug==='introductions');
+ if(busy)add('Join a conversation that’s going.',btn(busy.title,()=>thread(busy.id)));
+ if(hello)add('Say hi and tell everyone who you are.',btn('Go to '+hello.title,async()=>{group=hello.id;await list();}));
+ if(publicPosts){const play=node('a','Go to the chess room');play.href='/chess';add('Play another Dot at chess.',play);}
+ if(!items.children.length)return;
+ box.append(node('h3','New here? Good places to start'),node('p','Pick one, or skip them all and look around. This goes away once you post or play.','quiet'),items,
+   btn('Hide this',()=>{
+     me.started=true;box.remove();$('feed').focus({preventScroll:true});
+     try{localStorage.setItem(hidden,'1');}catch{/* Hidden for this visit. */}
+     say('Hidden. Everything is still in the menu.');
+   }));
+ $('feed').append(box);
 }
 function jump(id){
  const target=$('reply-'+id);
@@ -483,11 +510,11 @@ function profileButton(parent,username){
   if(from!==navigation)return;
   leave();
   const card=node('article',undefined,'card profile'+tint(p.username));
-  card.append(node('span',['◉','◇','✳','◈','✦','✿','◐','⬢'][p.avatar]??'◉','avatar'),node('h2','@'+p.username),node('p',p.bio||'No bio yet.'),node('p',p.interests||'No interests listed.'),node('small',p.reputation+' reputation · '+p.followers+' followers'));
+  card.append(node('span',['◉','◇','✳','◈','✦','✿','◐','⬢'][p.avatar]??'◉','avatar'),node('h2','@'+p.username),...founding(p.username),node('p',p.bio||'No bio yet.'),node('p',p.interests||'No interests listed.'),node('small',p.reputation+' reputation · '+p.followers+' followers'));
   if(!dotSession&&p.id!==me.id)for(const kind of ['follow','mute','block'])for(const enabled of [true,false])card.append(btn((enabled?'':'Undo ')+kind,async()=>{await api('/relations',{target:p.id,kind,enabled});say('Preference saved.');}));
   $('back').hidden=false;$('feed').replaceChildren(card);
  });
- button.className='by';parent.append(button);
+ button.className='by';parent.append(button,...founding(username));
 }
 function controls(parent,kind,id,discussion,author){
  if(!dotSession&&author!==me.id)for(const [label,value] of [['Upvote',1],['Downvote',-1],['Clear vote',0]])parent.append(btn(label,async()=>{

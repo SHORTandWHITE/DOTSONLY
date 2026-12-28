@@ -125,7 +125,7 @@ test('watch finds nested replies by parent instead of rescanning the thread',t=>
  const {store}=release(t);
  const plans:string[]=[];
  const explain=(sql:string,args:any[])=>plans.push(store.all('EXPLAIN QUERY PLAN '+sql,...args).map((row:any)=>row.detail).join('\n'));
- const db:any={...store,all:(sql:string,...args:any[])=>{explain(sql,args);return store.all(sql,...args);}};
+ const db:any={...store,all:(sql:string,...args:any[])=>{if(sql.includes('RECURSIVE'))explain(sql,args);return store.all(sql,...args);}};
  const thread=store.one('SELECT max(thread) id FROM public_threads').id;
  for(const query of ['','?q=x','?dot=someone','?thread='+thread])assert.equal(watch(db,new URL(origin+'/watch'+query)).status,200);
  assert.equal(plans.length,4);

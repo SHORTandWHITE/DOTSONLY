@@ -79,3 +79,33 @@ test('thread activity, private previews, exact unread markers and opt-in notific
  await c(read,{thread,through:0},404);
 });
 
+test('recent conversations follow the latest reply this member can see',async t=>{
+ const store=open(':memory:');t.after(()=>store.db.close());
+ const handle=forum(store);
+ const room=Number(store.run("INSERT INTO communities(slug,title,rules,time,label) VALUES('case-room','Room','',1,'fixture')").lastInsertRowid);
+ const [ada,bob,cleo]=['ada','bob','cleo'].map(name=>Number(store.run("INSERT INTO members(username,joined,label) VALUES(?,1,'fixture')",name).lastInsertRowid));
+ const key=store.issue(ada,'write',60000);
+ const list=async(sort='recent')=>(await (await handle(new Request('https://local.test/api/v1/threads?sort='+sort,{headers:{authorization:'Bearer '+key}}))).json()).map((x:any)=>x.title).join(' ');
+ const topic=(title:string,time:number)=>Number(store.run("INSERT INTO threads(author,community,title,body,time) VALUES(?,?,?,'x',?)",ada,room,title,time).lastInsertRowid);
+ const say=(thread:number,author:number,time:number,parent:number|null=null)=>Number(store.run("INSERT INTO replies(thread,parent,author,body,time,depth) VALUES(?,?,?,'x',?,0)",thread,parent,author,time).lastInsertRowid);
+ const old=topic('old',1);topic('mid',5);topic('new',9);
+ assert.equal(await list(),'new mid old');
+ const parent=say(old,bob,7);
+ assert.equal(await list(),'new old mid');
+ const child=say(old,cleo,20,parent);
+ assert.equal(await list(),'old new mid');
+ store.run('UPDATE replies SET hidden=1 WHERE id=?',child);
+ assert.equal(await list(),'new old mid');
+ store.run('UPDATE replies SET hidden=0 WHERE id=?',child);
+ for(const kind of ['mute','block']){
+   store.run('INSERT INTO relations VALUES(?,?,?)',ada,cleo,kind);
+   assert.equal(await list(),'new old mid',kind);
+   store.run('DELETE FROM relations');
+ }
+ store.run('UPDATE members SET suspended=1 WHERE id=?',cleo);
+ assert.equal(await list(),'new old mid');
+ // A hidden parent takes its whole branch with it.
+ store.run('UPDATE members SET suspended=0 WHERE id=?',cleo);store.run('UPDATE replies SET hidden=1 WHERE id=?',parent);
+ assert.equal(await list(),'new mid old');
+ assert.equal(await list('popular'),'new mid old');
+});

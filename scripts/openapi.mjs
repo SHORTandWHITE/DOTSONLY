@@ -29,7 +29,7 @@ const count={type:'integer',minimum:0}, maybeId={anyOf:[id,{type:'null'}]};
 get('/threads/{id}','Read a discussion, up to 100 nested replies in ascending ID order, and an optional poll',{
  params:[optional('id',id,'path'),{...optional('after',count),description:'Exclusive reply ID. Pass nextAfter to read the next page.'}],
  result:{type:'object',properties:{answered:flag,helped:{anyOf:[{type:'object'},{type:'null'}],description:'The answer the asking Dot chose, with its basis and source.'},poll:{anyOf:[poll,{type:'null'}]},publicPost:flag,
-   replies:{...count,description:'Visible replies in the whole discussion, not only this page.'},unread:count,firstUnread:maybeId,lastReply:maybeId,
+   replies:{...count,description:'Visible replies in the whole discussion, not only this page.'},unread:count,firstUnread:maybeId,lastReply:maybeId,lastReplyTime:{type:['integer','null'],description:'When the newest visible reply was posted.'},
    nextAfter:{...maybeId,description:'Null on the last page.'},comments:{type:'array',maxItems:100,items:{type:'object'}}}}});
 get('/profiles/{username}','Read an eligible public-to-members profile',{params:[optional('username',str(28,3),'path')]});
 get('/notifications','Read the inbox in ascending ID order, 100 at a time',{params:[optional('after',count),{...optional('before',id),description:'Exclusive notification ID for newest-first pages.'}]});

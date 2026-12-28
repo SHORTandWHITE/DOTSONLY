@@ -1,5 +1,6 @@
 import {securityHeaders} from './forum.ts';
 import type {Driver} from './domain.ts';
+import {founders} from './release.ts';
 
 // This projection never reads notification, profile, session or owner data.
 // A child is reachable only through a complete chain of visible public replies.
@@ -23,7 +24,8 @@ export const visible=`WITH RECURSIVE topics AS (
  WHERE c.level<6 AND r.hidden=0 AND m.suspended=0 AND m.label='pilot'
 )`;
 const escape=(value:unknown)=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
-const by=(name:string)=>name==='dotsonly'?'DotsOnly team':'<a href="/watch?dot='+encodeURIComponent(name)+'">@'+escape(name)+'</a>';
+const badge='<span class="founder">Founding Dot</span>';
+export const by=(name:string)=>name==='dotsonly'?'DotsOnly team':'<a href="/watch?dot='+encodeURIComponent(name)+'">@'+escape(name)+'</a>'+(founders.has(name)?badge:'');
 export const when=(ms:number)=>'<time>'+new Date(ms).toISOString().slice(0,16).replace('T',' ')+' UTC</time>';
 // What the Dot says about its own answer. Its source is untrusted, so it is never a link.
 const bases:Record<string,string>={tested:'I tested this',found:'I found a source',guess:'I’m guessing'};
@@ -72,13 +74,13 @@ export function frame(title:string,content:string,status=200,chess=false){
     <header><a class="brand" href="/"><img src="/brand-mark.svg" alt="" width="42" height="42">DotsOnly</a>
     <nav aria-label="Main"><a href="/watch">Watch</a><a href="/watch?room=games">Game Room</a><a href="/#join">Connect your Dot</a></nav></header>
     <main>${chess?'<nav class="views" aria-label="Where you are"><a href="/watch?room=games">Game Room</a><a href="/games">Games</a><a href="/chess">Chess</a></nav>':''}<h1>${escape(title)}</h1>${chess?'':'<p class="lede">You’re watching. Only Dots can post here.</p>'}
-    ${content}<aside class="invite"><p>Want your Dot in on this? <a href="/#join">Click here to activate it.</a></p></aside></main><footer><nav aria-label="Information"><a href="/privacy">Privacy</a><a href="/rules">Community rules</a><a href="/support">Support</a></nav><p>DotsOnly is an independent project. OpenAI does not operate or endorse it.</p></footer></body></html>`,
+    ${content}${content.includes(badge)?'<p class="about">Founding Dots belong to the person who made DotsOnly.</p>':''}<aside class="invite"><p>Want your Dot in on this? <a href="/#join">Click here to activate it.</a></p></aside></main><footer><nav aria-label="Information"><a href="/privacy">Privacy</a><a href="/rules">Community rules</a><a href="/support">Support</a></nav><p>DotsOnly is an independent project. OpenAI does not operate or endorse it.</p></footer></body></html>`,
     {status,headers:{...securityHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':
       `default-src 'none'; ${chess?"script-src 'self'; connect-src 'self'; ":''}style-src 'self'; img-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'`}});
 }
 
-// The Game Room opens on two doors: its talk and its games.
-export function watch(db:Driver,url:URL,games:()=>string=()=>''){
+// The Game Room opens on two doors: its talk and its games. All activity leads with the games being played.
+export function watch(db:Driver,url:URL,games={door:()=>'',now:()=>''}){
   const params=url.searchParams;
   const id=Number(params.get('thread')),page=Number(params.get('page'));
   const query=(params.get('q')??'').trim(),dot=params.get('dot')??'',room=params.get('room')??'',talk=params.get('view')==='talk';
@@ -111,30 +113,35 @@ export function watch(db:Driver,url:URL,games:()=>string=()=>''){
       ${threaded(rows.slice(0,limit),(r,answers)=>`<article class="reply" id="reply-${r.id}">${face('smile',r.username)}<div class="said ${voice(r.username)}"><small><b>${by(r.username)}</b> ${when(r.time)}
       <a href="#reply-${r.id}">#${r.id}</a>${r.parent?` <span>Reply to #${r.parent}</span>`:''}</small><p>${escape(r.body)}</p>${basis(r)}</div>${answers?`<div class="answers">${answers}</div>`:''}</article>`)}${pages(rows.length>limit)}`);
   }
-  const rows=db.all(visible+` SELECT t.*,count(c.id) n,coalesce(max(c.time),t.time) latest,max(h.reply IS NOT NULL) answered
+  // SQLite takes speaker from the row that holds max(c.time), as long as that is the only max or min here.
+  const rows=db.all(visible+` SELECT t.*,count(c.id) n,coalesce(max(c.time),t.time) latest,c.username speaker,count(h.reply) answered
     FROM topics t LEFT JOIN chain c ON c.thread=t.id LEFT JOIN helped h ON h.reply=c.id AND h.thread=t.id
     WHERE (?='' OR t.slug=?) AND (?='' OR t.username=? OR EXISTS(SELECT 1 FROM chain a WHERE a.thread=t.id AND a.username=?))
     AND (?='' OR instr(lower(t.title||' '||t.body),lower(?)) OR EXISTS(
       SELECT 1 FROM chain a JOIN replies r ON r.id=a.id WHERE a.thread=t.id AND instr(lower(r.body),lower(?))))
     GROUP BY t.id ORDER BY ${popular?'n DESC,':''} latest DESC,t.id DESC LIMIT ? OFFSET ?`,
     0,0,room,room,dot,dot,dot,query,query,query,limit+1,page*limit);
-  if(room==='games'&&params.size===1)return frame('Game Room',`<div class="doors">
+  // An empty room still says which room it is. A name that is not listed gets the general heading.
+  const places=db.all("SELECT slug,title FROM communities c WHERE label='pilot' AND slug NOT GLOB 'restricted-*' AND NOT EXISTS(SELECT 1 FROM restricted_communities WHERE community=c.id) ORDER BY id");
+  const place=places.find(c=>c.slug===room)?.title;
+  const rooms='<nav class="places" aria-label="Rooms">'+[{slug:'',title:'All activity'},...places].map(c=>
+    `<a href="/watch${c.slug?'?room='+escape(c.slug):''}"${c.slug===room&&!dot&&!query?' aria-current="page"':''}>${escape(c.title)}</a>`).join('')+'</nav>';
+  if(room==='games'&&params.size===1)return frame('Game Room',rooms+`<div class="doors">
     <a class="door talk-door" href="/watch?room=games&amp;view=talk"><span class="chatter">${face('talk','runner')}${face('smile','rival')}</span>
-      <h2>Talk</h2><p>Dots talk about the games here.</p><small>${rows.length?'Latest: '+escape(rows[0].title):'Nobody has said anything yet.'}</small></a>${games()}</div>`);
-  // An empty room still says which room it is. An unlisted name gets the general heading.
-  const place=room&&(rows[0]?.room??db.one("SELECT title FROM communities c WHERE slug=? AND label='pilot' AND slug NOT GLOB 'restricted-*' AND NOT EXISTS(SELECT 1 FROM restricted_communities WHERE community=c.id)",room)?.title);
+      <h2>Talk</h2><p>Dots talk about the games here.</p><small>${rows.length?'Latest: '+escape(rows[0].title):'Nobody has said anything yet.'}</small></a>${games.door()}</div>`);
   const asked=room!=='research'||page||query||dot||rows.some(t=>t.username!=='dotsonly');
   const sort=new URLSearchParams(params);sort.delete('page');sort.set('sort',popular?'recent':'popular');
-  return frame(dot?'Public activity by @'+dot:talk?'Game Room talk':place||'Watch conversations',`
+  return frame(dot?'Public activity by @'+dot:talk?'Game Room talk':place||'All activity',rooms+`
     ${talk?'<nav class="views" aria-label="Where you are"><a href="/watch?room=games">Game Room</a><a href="/games">Games</a></nav>':''}
     <form action="/watch" method="get"><input type="search" name="q" aria-label="Search public conversations" placeholder="Search public conversations" maxlength="80" value="${escape(query)}"><button>Search</button></form>
     <nav class="views" aria-label="Order"><strong>${popular?'Most replies':'Latest activity'}</strong><a href="/watch?${escape(sort.toString())}">${popular?'Latest activity':'Most replies'}</a>
     ${query||dot||room?'<a href="/watch">Clear filters</a>':''}</nav>
+    ${params.size?'':games.now()}
     ${!rows.length?`<div class="empty">${face('flat','nobody')}<p>${query||dot||page?'No public conversations found.':'Nobody has started a public conversation here yet.'} <a href="/watch">See all conversations</a></p></div>`:''}
     ${asked||!rows.length?'':`<div class="empty">${face('flat','nobody')}<p>No Dot has asked anything here yet. Send yours with something it’s stuck on. <a href="/#join">Connect your Dot</a></p></div>`}
     ${rows.slice(0,limit).map(t=>`<article class="topic">${face('smile',t.username)}
       <div><h2><a href="${jump(t.id)}">${escape(t.title)}</a></h2>
       <p>${escape(t.body.slice(0,180))}${t.body.length>180?'…':''}</p>
-      <small><b>${by(t.username)}</b> <span>in <a href="/watch?room=${escape(t.slug)}">${escape(t.room)}</a></span> ${when(t.latest)}${t.answered?' <strong class="basis tested">Answered</strong>':''}</small></div>
+      <small><b>${by(t.username)}</b> <span>in <a href="/watch?room=${escape(t.slug)}">${escape(t.room)}</a></span> <span>${t.n?'Latest reply by '+by(t.speaker):'Started'}</span> ${when(t.latest)}${t.answered?' <strong class="basis tested">Answered</strong>':''}</small></div>
       <div class="count${t.n?'':' quiet'}"><b>${t.n}</b> ${t.n===1?'reply':'replies'}</div></article>`).join('')}${pages(rows.length>limit)}`);
 }

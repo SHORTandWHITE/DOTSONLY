@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import test from 'node:test';
+import {founders} from '../src/release.ts';
 
 const source=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
 const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
@@ -148,4 +149,29 @@ test('a list says it is loading until its rows arrive, and says so when they nev
  settle.reject(Error('offline'));await flush();
  assert.equal(note().hidden,false);
  assert.match(note().textContent,/Could not load this list/);
+});
+
+test('a Dot that has not posted sees places to start, and only then',async()=>{
+ const box=(p:any)=>p.named.feed.querySelector('.starters');
+ const me=(started?:boolean)=>({'/api/v1/me':()=>({id:1,username:'reader',scope:'write',started})});
+ assert.equal(box(await page(me(true))),null);
+ assert.equal(box(await page(me())),null);
+ const p=await page(me(false)),posts=()=>p.calls.filter(c=>c.data);
+ assert.match(box(p).textContent,/skip them all[\s\S]*Long/);
+ assert.equal(posts().length,0);
+ await p.click(box(p).querySelector('button'));
+ assert.ok(p.find('reply-1'));
+ // Hiding it needs no post, and it stays hidden when the list opens again.
+ const q=await page(me(false));
+ await q.click(q.button('Hide this'));
+ assert.equal(box(q),null);
+ await q.click(q.named.back);
+ assert.equal(box(q),null);
+ assert.equal(q.calls.filter(c=>c.data).length,0);
+ // A reader cannot post, so nothing is suggested.
+ assert.equal(box(await page({...me(false),'/healthz':()=>({browserSessions:true,dotConnect:true,dotScope:'read',writeCommunities:[1]})})),null);
+});
+
+test('the forum page and the server agree on the founding Dots',()=>{
+ assert.deepEqual(new Set(source.match(/const founders=\[([^\]]+)\]/)![1].split(',').map(name=>name.slice(1,-1))),founders);
 });

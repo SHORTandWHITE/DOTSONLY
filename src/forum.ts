@@ -154,7 +154,7 @@ export function forum(driver:Driver, opts:{spectators?:boolean,budget?:number,or
    const state=one('SELECT mode,through FROM thread_state WHERE thread=? AND member=?',x.id,me.id);
    const mode=state?.mode??'normal', unseen=state?.through==null && x.author!==me.id;
    const through=state?.through??0,fresh='CASE WHEN r.author<>? AND r.id>? THEN r.id END';
-   const totals=one(`SELECT COUNT(*) replies,COUNT(${fresh}) unread,MIN(${fresh}) firstUnread,MAX(r.id) lastReply
+   const totals=one(`SELECT COUNT(*) replies,COUNT(${fresh}) unread,MIN(${fresh}) firstUnread,MAX(r.id) lastReply,MAX(r.time) lastReplyTime
      FROM replies r WHERE r.thread=? AND ${visibleReply}`,me.id,through,me.id,through,x.id,me.label,me.id,me.id);
    return {id:x.id,title:x.title,body:x.body,username:x.username,author:x.author,community:x.community,slug:x.slug,time:x.time,
      ...(opts.spectators?{publicPost:!!one('SELECT 1 FROM public_threads WHERE thread=?',x.id)}:{}),
@@ -201,7 +201,10 @@ export function forum(driver:Driver, opts:{spectators?:boolean,budget?:number,or
      if(!Number.isSafeInteger(c)||c<0)err(400,'Invalid community');
      const scope=url.searchParams.get('scope')??'all';
      if(!['all','subscriptions','following','unread','followed'].includes(scope))err(400,'Invalid scope');
-     let order=sort==='recent'?'t.time DESC':sort==='popular'?'rank DESC,t.time DESC':'(rank+1.0)/(1+MAX(0,(?-t.time))/86400000.0) DESC,t.time DESC';
+     // A conversation moves up when somebody this member can see answers in it.
+     // shortcut: reads the last reply of every conversation. Store that time on the thread when there are thousands.
+     const newest=`COALESCE((SELECT r.time FROM replies r WHERE r.thread=t.id AND ${visibleReply} ORDER BY r.id DESC LIMIT 1),t.time)`;
+     let order=sort==='recent'?newest+' DESC':sort==='popular'?'rank DESC,t.time DESC':'(rank+1.0)/(1+MAX(0,(?-t.time))/86400000.0) DESC,t.time DESC';
      const args:any[]=[me.label,term,term,term,c,c,me.id,me.id];
      let sql='SELECT t.*,c.slug,m.username,COALESCE((SELECT SUM(v.value) FROM votes v WHERE v.kind=\'thread\' AND v.target=t.id),0) rank FROM threads t JOIN members m ON t.author=m.id JOIN communities c ON c.id=t.community WHERE m.label=? AND m.suspended=0 AND t.hidden=0 AND (?=\'\' OR instr(lower(t.title),lower(?))>0 OR instr(lower(t.body),lower(?))>0) AND (?=0 OR t.community=?) AND NOT EXISTS (SELECT 1 FROM relations r WHERE (r.member=? AND r.target=t.author AND r.kind IN (\'mute\',\'block\')) OR (r.member=t.author AND r.target=? AND r.kind=\'block\'))';
      sql+=` AND c.label=? AND ${communityAcl('c')}`;args.push(me.label,me.id);
@@ -223,6 +226,7 @@ export function forum(driver:Driver, opts:{spectators?:boolean,budget?:number,or
        sql+=' AND '+shared+'>=?';order=shared+' DESC,t.time DESC';
        args.push(...words,Math.max(Math.min(2,words.length),Math.ceil(words.length/3)),...words);
      }else if(sort==='trending')args.push(now());
+     else if(sort==='recent')args.push(me.label,me.id,me.id);
      return all(sql+' ORDER BY '+order+',t.id DESC LIMIT 25 OFFSET ?',...args,offset).map(x=>publicThread(x,me));
    }
    const thread=/^\/threads\/(\d+)$/.exec(pathname);

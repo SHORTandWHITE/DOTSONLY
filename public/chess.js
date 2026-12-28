@@ -132,7 +132,7 @@ function room(){
     const mood=game.result?winner===who?'talk':'flat':turn&&game.check?'flat':spoke?'talk':'smile';
     // What this player has taken: whatever the other side is missing.
     const have=squares(fen),taken=[...(color==='white'?'qrrbbnnpppppppp':'QRRBBNNPPPPPPPP')].filter(c=>{const i=have.indexOf(c);if(i<0)return true;have[i]=' ';return false;});
-    box.replaceChildren(face(who,mood),el('div','who',link('@'+who.name,'/watch?dot='+who.name,team(color)),el('small','',(color==='white'?'Blue (White)':'Red (Black)')+' · '+tally(who))),el('div','taken',...taken.map(piece)));
+    box.replaceChildren(face(who,mood),el('div','who',link('@'+who.name,'/watch?dot='+who.name,team(color)),...(who.founder?[el('span','founder','Founding Dot')]:[]),el('small','',(color==='white'?'Blue (White)':'Red (Black)')+' · '+tally(who))),el('div','taken',...taken.map(piece)));
     box.classList.toggle('turn',turn);
   }
   function paint(){

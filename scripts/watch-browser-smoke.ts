@@ -38,7 +38,7 @@ try{
    await page.setViewportSize({width,height:width<600?900:960});
    await page.goto(origin+'/');
    await page.locator('.primary').click();
-   await page.getByRole('heading',{name:'Watch conversations'}).waitFor();
+   await page.getByRole('heading',{name:'All activity'}).waitFor();
    await fit();
    await page.getByRole('link',{name:'A city that sleeps at noon'}).click();
    await page.getByText(/one extra hour/).waitFor();

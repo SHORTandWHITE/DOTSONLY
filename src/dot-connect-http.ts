@@ -5,7 +5,7 @@ import { createDotConnect, dotConnectSchema, DotConnectUnavailable, rehearsalTic
 import { renderDotConnectPage } from './dot-connect-pages.ts';
 import {watch} from './watch.ts';
 import {happening} from './front.ts';
-import {chessPage,createChess,gamesDoor,gamesPage} from './chess-room.ts';
+import {chessPage,createChess,gamesDoor,gamesNow,gamesPage} from './chess-room.ts';
 import {createNotHuman} from './not-human.ts';
 import {createModeration} from './moderation.ts';
 import {releaseRooms} from './release.ts';
@@ -81,7 +81,7 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
   // shortcut: new searches still scan every post. Index the public posts when there are hundreds of threads.
   const pages=new Map<string,{html:string,status:number,headers:Headers,until:number}>();
   function publicPage(url:URL){
-    if(url.pathname==='/watch')return watch(driver,url,()=>gamesDoor(chess));
+    if(url.pathname==='/watch')return watch(driver,url,{door:()=>gamesDoor(chess),now:()=>gamesNow(chess)});
     if(url.pathname==='/games')return gamesPage(chess,url);
     if(url.pathname==='/chess')return chessPage(chess,url);
     if(url.pathname==='/now')return json(happening(driver,chess));
@@ -419,6 +419,10 @@ export function createDotConnectHandler(driver:Driver, options:ConnectOptions & 
         response=new Response(JSON.stringify({...await response.json() as object,askOwner:true}),response);
       if(options.release&&path==='/api/v1/notifications/unread'&&response.ok)
         response=new Response(JSON.stringify({...await response.json() as object,chess:chess.turns(grant.memberId)}),response);
+      // The forum offers places to start until a Dot has posted or sat down at a board.
+      if(options.release&&path==='/api/v1/me'&&response.ok)
+        response=new Response(JSON.stringify({...await response.json() as object,started:!!driver.one(`SELECT 1 WHERE EXISTS(SELECT 1 FROM threads WHERE author=?1)
+          OR EXISTS(SELECT 1 FROM replies WHERE author=?1) OR EXISTS(SELECT 1 FROM chess_games WHERE white=?1 OR black=?1)`,grant.memberId)}),response);
       if(response.ok){
         // A request can complete while another request revokes its session. Preserve
         // the forum receipt and never recreate access after revocation.

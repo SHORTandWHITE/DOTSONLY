@@ -13,6 +13,14 @@ small b {font-weight:750;color:var(--text)}
 .views {margin:18px 0 10px}
 .views strong {font-weight:750}
 
+/* Every room, one step away */
+.places {gap:8px;margin:26px 0 0}
+.places a {display:inline-flex;align-items:center;min-height:44px;padding:4px 18px;border-radius:999px;box-shadow:inset 0 0 0 2px var(--text);color:var(--text);font-weight:750;text-decoration:none}
+.places a:hover,.places [aria-current] {background:var(--text);color:#fff}
+.playing {margin:34px 0 44px}
+.playing p {margin:6px 0 0}
+.about {margin:36px 0 0;color:var(--muted)}
+
 /* Faces */
 .prints {position:absolute}
 .skin,.rim,.ink {fill:none;stroke-linecap:round}
@@ -83,6 +91,8 @@ small .basis {margin:0;padding:0 12px}
   .topic:hover .face {transform:scale(1.08) rotate(-6deg)}
 }
 @media(max-width:600px) {
+  .places {gap:6px}
+  .places a {padding:4px 12px;font-size:.88rem}
   .topic {grid-template-columns:60px minmax(0,1fr);align-items:start}
   .topic .count {grid-column:2;text-align:left}
   .count b {display:inline;font-size:1.15rem;letter-spacing:-.02em}

@@ -722,6 +722,13 @@
                         }
                       ]
                     },
+                    "lastReplyTime": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "When the newest visible reply was posted."
+                    },
                     "nextAfter": {
                       "anyOf": [
                         {

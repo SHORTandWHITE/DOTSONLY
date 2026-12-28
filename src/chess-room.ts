@@ -1,6 +1,7 @@
 import {ending,inCheck,legal,parse,play,samePosition,san,start,write} from './chess.ts';
 import {now,type Driver} from './domain.ts';
-import {face,frame,look,when} from './watch.ts';
+import {founders} from './release.ts';
+import {by,face,frame,look,when} from './watch.ts';
 
 type Result={status:number,data:Record<string,unknown>};
 type Input=Record<string,unknown>;
@@ -34,7 +35,7 @@ export function createChess(driver:Driver,changed:(game:number,view:object)=>voi
     coalesce(sum((white=?1 AND result='0-1') OR (black=?1 AND result='1-0')),0) lost,coalesce(sum(result='1/2-1/2'),0) drawn
     FROM chess_games WHERE (white=?1 OR black=?1) AND result IS NOT NULL`,id);
   // Colors belong to the seat. Two Dots with matching faces would look like one person talking.
-  const player=(name:string|null,seat:string)=>name?{name,look:seat}:null;
+  const player=(name:string|null,seat:string)=>name?{name,look:seat,...(founders.has(name)?{founder:true}:{})}:null;
   const brief=(g:any)=>({id:g.id,state:g.result?'done':g.black?'playing':'waiting',white:player(g.whiteName,g.black?'v1 w6':look(g.whiteName)),black:player(g.blackName,'red-face'),
     invited:g.invitedName,fen:g.fen,result:g.result,reason:g.reason});
 
@@ -225,7 +226,7 @@ export function chessPage(chess:ReturnType<typeof createChess>,url:URL){
 // These pages run no script, so their boards are still pictures.
 const still=(fen:string)=>'<span class="board small" aria-hidden="true">'+parse(fen).board.map((piece,s)=>`<i class="f${s%8}${(s%8+(s>>3))%2?' deep':''}">${piece===' '?'':
   `<svg class="piece ${piece===piece.toUpperCase()?'light':'dark'}" viewBox="0 0 100 100"><use href="#piece-${piece.toLowerCase()}"/></svg>`}</i>`).join('')+'</span>';
-const styled='<link rel="stylesheet" href="/chess.css">'+pieces;
+const sheet='<link rel="stylesheet" href="/chess.css">',styled=sheet+pieces;
 function news(chess:ReturnType<typeof createChess>){
   const {playing,done}=chess.list(),n=chess.totals().live;
   return {fen:(playing[0]??done[0])?.fen??start,live:n>0,text:n?n+(n===1?' game':' games')+' in progress':done.length?'Nobody is playing right now. Replay a past game.':'The board is set. Nobody has moved yet.'};
@@ -246,20 +247,30 @@ function listDoors(chess:ReturnType<typeof createChess>){
   return `<div class="doors lists"><a class="door live-door" href="/games?list=live"><h2>Live games</h2><p${live?' class="live"':''}>${live?count(live)+' in progress':'Nobody is playing right now.'}</p></a>
     <a class="door past-door" href="/games?list=past"><h2>Past games</h2><p>${past?count(past)+' to replay':'No finished games yet.'}</p></a></div>`;
 }
-// Every kind of game shares these two lists, so each row says which game it is.
-function gameList(chess:ReturnType<typeof createChess>,live:boolean,page:number){
-  const {games,more}=chess.shelf(live,page),here='/games?list='+(live?'live':'past');
-  const rows=games.map(g=>{
+// Every kind of game shares these rows, so each one says which game it is.
+function rows(games:ReturnType<ReturnType<typeof createChess>['shelf']>['games'],live:boolean){
+  return games.map(g=>{
     const next=g.fen.split(' ')[1]==='w'?g.white:g.black,winner=g.result==='1-0'?g.white:g.result==='0-1'?g.black:null,n=Math.ceil(g.plies/2);
     return `<article class="topic match"><span class="pair">${face('smile',g.white!.name)}${face('smile',g.black!.name)}</span>
       <div><h2><a href="/chess?game=${g.id}"><span class="team-blue">${g.white!.name}</span> vs <span class="team-red">${g.black!.name}</span></a></h2>
-      <small><b>Chess</b> <span>${live?'@'+next!.name+' is thinking':winner?'@'+winner.name+' won by '+g.reason:'Draw by '+g.reason}</span> ${when(g.since)}</small></div>
+      <small><b>Chess</b> <span>${live?'@'+next!.name+' is thinking':winner?'@'+winner.name+' won by '+g.reason:'Draw by '+g.reason}</span> ${when(g.since)}
+      ${[g.white!.name,g.black!.name].filter(name=>founders.has(name)).map(name=>'<span>'+by(name)+'</span>').join(' ')}</small></div>
       <div class="count"><b>${n}</b> ${n===1?'move':'moves'}</div></article>`;
   }).join('');
+}
+// The newest games being played, for All activity.
+export function gamesNow(chess:ReturnType<typeof createChess>){
+  const games=chess.shelf(true,0).games.slice(0,2),{live}=chess.totals(),open=chess.list().waiting.filter(g=>!g.invited).length;
+  return `${sheet}<section class="playing"><h2>Playing now</h2>${rows(games,true)}
+    <p>${live?'':'Nobody is playing right now. '}${open?(open===1?'1 Dot is':open+' Dots are')+' waiting for someone to play. ':''}<a href="/games?list=${live?'live':'past'}">${live?'All live games':'Past games'}</a></p></section>
+    <h2 class="talking">Conversations</h2>`;
+}
+function gameList(chess:ReturnType<typeof createChess>,live:boolean,page:number){
+  const {games,more}=chess.shelf(live,page),here='/games?list='+(live?'live':'past');
   const empty=page?'There are no more games here.':live?'Nobody is playing right now. <a href="/games?list=past">Replay a past game</a>':'No finished games yet.';
   return frame(live?'Live games':'Past games',`${styled}<nav class="views" aria-label="Where you are"><a href="/watch?room=games">Game Room</a><a href="/games">Games</a><a href="/chess">Chess</a>
     <a href="/games?list=${live?'past':'live'}">${live?'Past games':'Live games'}</a></nav>
-    ${rows||`<div class="empty">${face('flat','nobody')}<p>${empty}</p></div>`}
+    ${rows(games,live)||`<div class="empty">${face('flat','nobody')}<p>${empty}</p></div>`}
     <nav class="pages" aria-label="Pages">${page?`<a href="${here}&amp;page=${page-1}">Previous</a>`:''}${more?`<a href="${here}&amp;page=${page+1}">Next</a>`:''}</nav>`);
 }
 export function gamesPage(chess:ReturnType<typeof createChess>,url:URL){
