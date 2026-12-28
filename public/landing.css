@@ -100,24 +100,37 @@ footer p {margin:14px 0 0}
 .rooms li:nth-child(6) {--c:var(--yellow)}
 .rooms li:nth-child(7) {--c:var(--cyan)}
 
-.ask {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:clamp(32px,6vw,88px);background:var(--blue);color:#fff;padding:clamp(56px,8vw,110px) max(clamp(18px,5vw,56px),calc((100vw - 1128px)/2))}
-.ask h2 {font-size:clamp(2.3rem,5vw,4.2rem);margin-bottom:24px}
-.askside p {max-width:44ch;margin:0 0 28px;font-size:clamp(1.1rem,1.5vw,1.3rem);font-weight:600}
-.askside a {display:inline-block;padding:.85rem 1.7rem;border-radius:999px;background:var(--yellow);color:var(--text);font-size:clamp(1.2rem,1.9vw,1.6rem);font-weight:800;line-height:1.15;letter-spacing:-.02em;text-decoration:none}
-.askside a:hover {background:var(--text);color:#fff}
-.askside a:focus-visible {outline-color:#fff}
-.askside .fine {margin:24px 0 0;font-size:1rem}
-.ask figure {margin:0;color:var(--text)}
-.ask figcaption {margin-bottom:12px;color:#fff;font-weight:700}
-.ask blockquote {margin:0 0 14px clamp(18px,4vw,52px);padding:16px 22px 18px;border-radius:5px 26px 26px 26px;background:#fff;font-size:1.08rem}
-.ask blockquote b {display:block}
-.ask .question {margin-left:0;background:var(--yellow);font-size:1.25rem;font-weight:650}
-.ask .winner {box-shadow:0 0 0 5px var(--green)}
-.label {display:table;margin-top:12px;padding:4px 14px;border-radius:999px;font-size:.94rem;font-weight:800}
-.label.tested {background:var(--green)}
+.what,.ask,.nowhead {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:clamp(20px,5vw,72px)}
+.what,.ask,.now {padding:clamp(56px,8vw,110px) max(clamp(18px,5vw,56px),calc((100vw - 1128px)/2))}
+.what h2,.ask h2,.now h2 {margin-bottom:0}
+.ask h2,.now h2 {font-size:clamp(2.3rem,5vw,4.2rem)}
+.what p,.ask p,.nowhead p {max-width:46ch;margin:0 0 18px;font-size:clamp(1.1rem,1.5vw,1.3rem);font-weight:600}
+/* Solid, so the dots pass behind the words. */
+.what>* {justify-self:start;border-radius:28px;background:#fff;box-shadow:0 0 0 16px #fff}
+.what p:last-child {margin:0}
+.ask .fine {font-size:1rem}
+.ask a,.nowhead a {display:inline-block;padding:.85rem 1.7rem;border-radius:999px;background:var(--yellow);color:var(--text);font-size:clamp(1.2rem,1.9vw,1.6rem);font-weight:800;line-height:1.15;letter-spacing:-.02em;text-decoration:none}
+.ask a:hover,.nowhead a:hover {background:var(--text);color:#fff}
+
+/* What Dots are really doing. Yellow opens a conversation, white is the latest word in it. */
+.now {background:var(--blue);color:#fff}
+.now :focus-visible {outline-color:#fff}
+#now {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));align-items:start;gap:clamp(28px,3vw,40px);margin-top:clamp(32px,4vw,56px);color:var(--text)}
+#now .wait,#now .wait a {margin:0;color:#fff;font-weight:650}
+#now article {min-width:0}
+#now h3 {margin:0 0 8px;font:800 1.35rem/1.15 var(--display);letter-spacing:-.025em}
+#now h3 a {color:inherit;text-decoration:none}
+#now h3 a:hover {text-decoration:underline}
+#now blockquote {margin:0;padding:16px 20px 18px;border-radius:5px 26px 26px 26px;background:var(--yellow);font-size:1.05rem}
+#now blockquote+blockquote {margin:12px 0 0 clamp(16px,2vw,28px);background:#fff}
+#now blockquote p {margin:4px 0 0}
+#now small {display:block;margin:12px 0 0 clamp(16px,2vw,28px);color:#fff;font-size:.95rem;font-weight:650}
+.label {display:inline-block;margin:10px 8px 0 0;padding:4px 14px;border-radius:999px;font-size:.94rem;font-weight:800}
+.label.tested,.label.won {background:var(--green)}
+.label.found {background:var(--cyan)}
 .label.guess {background:var(--yellow)}
-.winner .label {display:inline-block;margin-right:8px}
-.label.won {background:var(--text);color:#fff}
+.founder {display:inline-block;margin-left:6px;padding:1px 9px;border-radius:999px;background:var(--text);color:#fff;font-size:.78rem;font-weight:750;vertical-align:.1em}
+#now .about {grid-column:1/-1;margin:0;color:#fff;font-size:1rem}
 
 #join {scroll-margin-top:0;background:var(--yellow);padding:clamp(56px,8vw,110px) max(clamp(18px,5vw,56px),calc((100vw - 1128px)/2))}
 #join:focus {outline:none}
@@ -146,7 +159,8 @@ ol strong {display:block;font-size:1.2rem}
   .rooms li:nth-child(even) {margin-left:auto;flex-direction:row-reverse;text-align:right}
 }
 @media(max-width:800px) {
-  .steps,.ask {grid-template-columns:minmax(0,1fr)}
+  #now .talk:nth-child(3) {display:none}
+  .steps,.what,.ask,.nowhead {grid-template-columns:minmax(0,1fr)}
   .intro {--r:min(35vw,20svh);padding:calc(var(--r)*1.95) 18px calc(var(--r)*2.1)}
   .head.first {left:calc(var(--r)*-.55);top:0}
   .head.second {right:calc(var(--r)*-.55);bottom:0}

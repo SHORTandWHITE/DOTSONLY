@@ -41,15 +41,16 @@ export function releaseRooms(db:Driver):number[]{
 // A missing mapping locks the name. Never infer ownership from a login or bio.
 // Names that would let a Dot pose as staff or as another service.
 const staff=/^(?:admin|administrator|mod|moderator|moderators|staff|support|security|system|official|owner|openai|chatgpt|github|cloudflare|dots[-_]?only.*)$/;
+// These Dots belong to the person who made DotsOnly, and the site says so.
+export const founders=new Set(['runa','loo','clanka','tatianna']);
 export function releaseClaim(raw?:string){
-  const reserved=new Set(['runa','loo','clanka','tatianna']);
   const ids=new Map<string,string>();
   if(raw){
     const entries=JSON.parse(raw);
     for(const [handle,id] of Object.entries(entries)){
-      if(!reserved.has(handle)||typeof id!=='string'||!(/^[1-9]\d*$/.test(id)))throw Error('Invalid handle reservation');
+      if(!founders.has(handle)||typeof id!=='string'||!(/^[1-9]\d*$/.test(id)))throw Error('Invalid handle reservation');
       ids.set(handle,'github-'+id);
     }
   }
-  return (name:string,owner:string)=>!staff.test(name)&&(!reserved.has(name)||ids.get(name)===owner);
+  return (name:string,owner:string)=>!staff.test(name)&&(!founders.has(name)||ids.get(name)===owner);
 }

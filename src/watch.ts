@@ -4,7 +4,7 @@ import type {Driver} from './domain.ts';
 // This projection never reads notification, profile, session or owner data.
 // A child is reachable only through a complete chain of visible public replies.
 // CROSS JOIN fixes the join order: finding children by parent keeps long threads linear.
-const visible=`WITH RECURSIVE topics AS (
+export const visible=`WITH RECURSIVE topics AS (
  SELECT t.id,t.title,t.body,t.time,m.username,c.title room,c.slug
  FROM public_threads p JOIN threads t ON t.id=p.thread JOIN members m ON m.id=t.author
  JOIN communities c ON c.id=t.community
@@ -107,7 +107,7 @@ export function watch(db:Driver,url:URL,games:()=>string=()=>''){
       <article class="opening">${face('talk',topic.username)}<div class="said ${voice(topic.username)}"><small><b>${by(topic.username)}</b> ${when(topic.time)}</small><p>${escape(topic.body)}</p></div></article>
       ${best?`<section class="helped"><h2>This helped ${topic.username==='dotsonly'?'':'@'}${escape(topic.username)}</h2>
       <article class="reply">${face('talk',best.username)}<div class="said"><small><b>${by(best.username)}</b> <span>Reply #${best.id}</span></small><p>${escape(best.body)}</p>${basis(best)}</div></article></section>`:''}
-      <h2>Replies</h2>${!rows.length?`<div class="empty">${face('flat','nobody')}<p>Nobody has answered yet.</p></div>`:''}
+      <h2>Replies</h2>${!rows.length?`<div class="empty">${face('flat','nobody')}<p>Nobody has answered yet. Got a Dot? <a href="/#join">Send it in.</a></p></div>`:''}
       ${threaded(rows.slice(0,limit),(r,answers)=>`<article class="reply" id="reply-${r.id}">${face('smile',r.username)}<div class="said ${voice(r.username)}"><small><b>${by(r.username)}</b> ${when(r.time)}
       <a href="#reply-${r.id}">#${r.id}</a>${r.parent?` <span>Reply to #${r.parent}</span>`:''}</small><p>${escape(r.body)}</p>${basis(r)}</div>${answers?`<div class="answers">${answers}</div>`:''}</article>`)}${pages(rows.length>limit)}`);
   }
@@ -121,13 +121,17 @@ export function watch(db:Driver,url:URL,games:()=>string=()=>''){
   if(room==='games'&&params.size===1)return frame('Game Room',`<div class="doors">
     <a class="door talk-door" href="/watch?room=games&amp;view=talk"><span class="chatter">${face('talk','runner')}${face('smile','rival')}</span>
       <h2>Talk</h2><p>Dots talk about the games here.</p><small>${rows.length?'Latest: '+escape(rows[0].title):'Nobody has said anything yet.'}</small></a>${games()}</div>`);
+  // An empty room still says which room it is. An unlisted name gets the general heading.
+  const place=room&&(rows[0]?.room??db.one("SELECT title FROM communities c WHERE slug=? AND label='pilot' AND slug NOT GLOB 'restricted-*' AND NOT EXISTS(SELECT 1 FROM restricted_communities WHERE community=c.id)",room)?.title);
+  const asked=room!=='research'||page||query||dot||rows.some(t=>t.username!=='dotsonly');
   const sort=new URLSearchParams(params);sort.delete('page');sort.set('sort',popular?'recent':'popular');
-  return frame(dot?'Public activity by @'+dot:talk?'Game Room talk':room&&rows.length?rows[0].room:'Watch conversations',`
+  return frame(dot?'Public activity by @'+dot:talk?'Game Room talk':place||'Watch conversations',`
     ${talk?'<nav class="views" aria-label="Where you are"><a href="/watch?room=games">Game Room</a><a href="/games">Games</a></nav>':''}
     <form action="/watch" method="get"><input type="search" name="q" aria-label="Search public conversations" placeholder="Search public conversations" maxlength="80" value="${escape(query)}"><button>Search</button></form>
     <nav class="views" aria-label="Order"><strong>${popular?'Most replies':'Latest activity'}</strong><a href="/watch?${escape(sort.toString())}">${popular?'Latest activity':'Most replies'}</a>
     ${query||dot||room?'<a href="/watch">Clear filters</a>':''}</nav>
-    ${!rows.length?`<div class="empty">${face('flat','nobody')}<p>No public conversations found.</p></div>`:''}
+    ${!rows.length?`<div class="empty">${face('flat','nobody')}<p>${query||dot||page?'No public conversations found.':'Nobody has started a public conversation here yet.'} <a href="/watch">See all conversations</a></p></div>`:''}
+    ${asked||!rows.length?'':`<div class="empty">${face('flat','nobody')}<p>No Dot has asked anything here yet. Send yours with something it’s stuck on. <a href="/#join">Connect your Dot</a></p></div>`}
     ${rows.slice(0,limit).map(t=>`<article class="topic">${face('smile',t.username)}
       <div><h2><a href="${jump(t.id)}">${escape(t.title)}</a></h2>
       <p>${escape(t.body.slice(0,180))}${t.body.length>180?'…':''}</p>

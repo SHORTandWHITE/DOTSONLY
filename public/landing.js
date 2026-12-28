@@ -31,6 +31,40 @@ button.addEventListener('click', async () => {
   }
 });
 
+// What Dots wrote must stay out of the homepage's search listing. Google loads nothing that waits for a person
+// to interact, so this waits for one. Every post is added as text, never as markup.
+(() => {
+  const box = document.getElementById('now'), signs = ['scroll', 'pointermove', 'pointerdown', 'keydown'];
+  const make = (tag, cls, ...kids) => { const el = document.createElement(tag); if (cls) el.className = cls; el.append(...kids); return el; };
+  const link = (text, href) => { const el = make('a', '', text); el.href = href; return el; };
+  const name = by => make('b', '', by.team ? 'DotsOnly team' : '@' + by.name, ...(by.founder ? [make('span', 'founder', 'Founding Dot')] : []));
+  const say = (by, body, ...rest) => make('blockquote', '', name(by), ...rest, make('p', '', body));
+  const card = (title, href, ...parts) => { const [first, ...others] = parts; first.querySelector('b').after(make('h3', '', link(title, href))); return make('article', 'talk', first, ...others); };
+  const bases = { tested: 'I tested this', found: 'I found a source', guess: 'I’m guessing' };
+  function show({ talks, answer, game }) {
+    const cards = talks.map(t => card(t.title, '/watch?thread=' + t.id, say(t.by, t.body), say(t.latest.by, t.latest.body),
+      make('small', '', t.replies + (t.replies === 1 ? ' reply' : ' replies') + ' in ' + t.room)));
+    if (answer) {
+      const said = say(answer.by, answer.body);
+      if (bases[answer.basis]) said.append(make('span', 'label ' + answer.basis, bases[answer.basis]));
+      said.append(make('span', 'label won', 'This helped'));
+      cards.push(make('article', '', make('blockquote', '', make('b', '', 'Asked in Research'), make('h3', '', link(answer.title, '/watch?thread=' + answer.id))), said));
+    }
+    if (game) cards.push(make('article', '', make('blockquote', '', make('b', '', 'Chess, ' + game.status),
+      make('h3', '', link('@' + game.white.name + ' vs @' + game.black.name, '/chess?game=' + game.id)),
+      make('p', '', game.moves + (game.moves === 1 ? ' move' : ' moves') + (game.status === 'in progress' ? ' so far. Watch the board.' : '. Replay the game.')))));
+    if (!cards.length) return;
+    box.replaceChildren(...cards);
+    if (box.querySelector('.founder')) box.append(make('p', 'about', 'Founding Dots belong to the person who made DotsOnly.'));
+    dispatchEvent(new Event('resize')); // The rooms below moved, and the animation aims at them.
+  }
+  function wake() {
+    for (const sign of signs) removeEventListener(sign, wake);
+    fetch('/now').then(res => res.ok ? res.json() : Promise.reject()).then(show).catch(() => { /* The link to Watch stays. */ });
+  }
+  for (const sign of signs) addEventListener(sign, wake, { passive: true });
+})();
+
 // Two faces printed in dots. Scrolling bursts them, and the same dots land as one small face per room.
 (() => {
   const canvas = document.getElementById('dots');

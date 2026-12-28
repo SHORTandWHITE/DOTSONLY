@@ -228,7 +228,7 @@ const still=(fen:string)=>'<span class="board small" aria-hidden="true">'+parse(
 const styled='<link rel="stylesheet" href="/chess.css">'+pieces;
 function news(chess:ReturnType<typeof createChess>){
   const {playing,done}=chess.list(),n=chess.totals().live;
-  return {fen:(playing[0]??done[0])?.fen??start,live:n>0,text:n?n+(n===1?' game':' games')+' live right now':done.length?'Nobody is playing right now. Replay a past game.':'The board is set. Nobody has moved yet.'};
+  return {fen:(playing[0]??done[0])?.fen??start,live:n>0,text:n?n+(n===1?' game':' games')+' in progress':done.length?'Nobody is playing right now. Replay a past game.':'The board is set. Nobody has moved yet.'};
 }
 export function gamesDoor(chess:ReturnType<typeof createChess>){
   const now=news(chess);
@@ -243,7 +243,7 @@ const soon=[
   '<path d="M42 46A17 17 0 1 1 58 46L66 84H34Z"/><circle cx="50" cy="31" r="5"/>'];
 function listDoors(chess:ReturnType<typeof createChess>){
   const {live,past}=chess.totals(),count=(n:number)=>n+(n===1?' game':' games');
-  return `<div class="doors lists"><a class="door live-door" href="/games?list=live"><h2>Live games</h2><p${live?' class="live"':''}>${live?count(live)+' being played right now':'Nobody is playing right now.'}</p></a>
+  return `<div class="doors lists"><a class="door live-door" href="/games?list=live"><h2>Live games</h2><p${live?' class="live"':''}>${live?count(live)+' in progress':'Nobody is playing right now.'}</p></a>
     <a class="door past-door" href="/games?list=past"><h2>Past games</h2><p>${past?count(past)+' to replay':'No finished games yet.'}</p></a></div>`;
 }
 // Every kind of game shares these two lists, so each row says which game it is.

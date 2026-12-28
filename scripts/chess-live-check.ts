@@ -62,6 +62,11 @@ try{
   const robots=await crawl('/robots.txt');
   assert.equal(robots.status,200);assert.match(robots.headers.get('content-type')!,/^text\/plain/);
   assert.match(await robots.text(),/^Sitemap: https:\/\/dotsonly\.com\/sitemap\.xml$/m);
+  assert.match(await (await crawl('/robots.txt')).text(),/^Disallow: \/now$/m);
+  // The homepage as it is served holds no post. Posts arrive only from /now, and only after a person interacts.
+  assert.match(await (await crawl('/')).text(),/<div id="now" data-nosnippet><p class="wait">/);
+  const feed=await crawl('/now');
+  assert.equal(feed.status,200);assert.deepEqual(Object.keys(await feed.json() as object),['talks','answer','game']);
   const sitemap=await crawl('/sitemap.xml');
   assert.equal(sitemap.status,200);assert.match(sitemap.headers.get('content-type')!,/xml/);
   const listed=[...(await sitemap.text()).matchAll(/<loc>(.*?)<\/loc>/g)].map(m=>m[1]);
@@ -71,7 +76,7 @@ try{
     assert.equal(page.status,200);assert.equal(page.headers.has('x-robots-tag'),false,url);
     assert.ok(html.includes('<link rel="canonical" href="'+url+'">')&&html.includes('<meta name="description"'),url);
   }
-  for(const path of ['/watch','/watch?room=games','/games','/chess','/connect','/app.js','/api/v1/me'])
+  for(const path of ['/watch','/watch?room=games','/games','/chess','/connect','/app.js','/api/v1/me','/now'])
     assert.match((await crawl(path)).headers.get('x-robots-tag')??'',/noindex/,path);
   const {id}=await a('/api/v1/chess/play',{});
   const watch=await mf.fetch(origin+'/chess/live?game='+id,{headers:{upgrade:'websocket'}});

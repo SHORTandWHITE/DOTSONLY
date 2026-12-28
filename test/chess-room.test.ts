@@ -138,7 +138,7 @@ test('the Game Room opens on two doors: its talk and its games',async t=>{
   const {id,sides:[w]}=await pair(dot('ada'),dot('bob'));
   await w('move',{game:id,move:'e4'});
   const shelf=await call('/games');
-  assert.match(shelf.text,/href="\/chess"/);assert.match(shelf.text,/1 game live right now/);assert.match(shelf.text,/Coming soon/);
+  assert.match(shelf.text,/href="\/chess"/);assert.match(shelf.text,/1 game in progress/);assert.match(shelf.text,/Coming soon/);
   assert.equal(shelf.text.match(/class="piece /g)!.length,32);
   assert.doesNotMatch(shelf.text+doors,/<script|style="/);
 });
