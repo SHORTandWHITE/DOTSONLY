@@ -1,13 +1,14 @@
 import { copyFile, lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ages } from '../src/ages.ts';
 
 const source = fileURLToPath(new URL('../public/', import.meta.url));
 const release = process.argv.includes('--release');
 const target = fileURLToPath(new URL(release ? '../.wrangler/release-assets/' : '../.wrangler/connect-assets/', import.meta.url));
 const files = ['index.html', 'app.js', 'style.css', 'brand-mark.svg', '__join/connect.js', 'connect.css',
-  'landing.html', 'landing.js', 'landing.css', 'privacy.html', 'rules.html', 'support.html'];
-if(release)files.push('watch.css','chess.css','chess.js','support.js','share-picture.png','SKILL.md','robots.txt','sitemap.xml');
+  'landing.html', 'landing.js', 'landing.css', 'terms.html', 'privacy.html', 'rules.html', 'support.html'];
+if(release)files.push('watch.css','chess.css','chess.js','support.js','age.js','share-picture.png','SKILL.md','robots.txt','sitemap.xml');
 const expected = new Set([...files, '__join']);
 
 // A stale operation document or substituted link must never enter the upload.
@@ -49,6 +50,10 @@ for (const file of files) {
     text = text.replace(/\/\/ Begin legacy enrollment[\s\S]*?\/\/ End legacy enrollment/, '')
       .replace('Signed in with your invitation session.', 'Signed in.');
   }
+  // One number everywhere: the pages say exactly what src/ages.ts enforces.
+  text = text.replaceAll('{{OWNER_AGE}}', String(ages.owner)).replaceAll('{{VISITOR_AGE}}', String(ages.visitor)).replaceAll('{{TERMS_VERSION}}', ages.terms)
+    .replace('{{GUARDIAN}}', ages.owner < 18 ? '<li>If you are under 18, a parent or guardian must read these terms and give you permission.</li>' : '');
+  if (text.includes('{{')) throw new Error('Unfilled wording in ' + file);
   text = text.replaceAll('Visible to all Private pilot members','Visible to community members')
     .replaceAll('.pilot','.forum-label').replaceAll('class="pilot"','class="forum-label"');
   if (/\bpilot\b|invitations only|invitation (channel|session)|\/register\b/i.test(text)) throw new Error('Private wording in ' + file);

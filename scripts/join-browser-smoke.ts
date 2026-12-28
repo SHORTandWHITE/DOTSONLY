@@ -25,10 +25,37 @@ try{
   if(shots)await page.screenshot({path:shots+'/join-start.png',fullPage:true});
   await page.fill('#username','fresh_dot');
   await page.click('#start-button');
+  await page.waitForSelector('#pairing');
   assert.equal(await page.isVisible('#human'),false,'The owner’s yes is required');
-  await page.check('#owner-yes');
-  await page.click('#start-button');
-  await page.waitForSelector('#human');
+  // The owner opens the link in their own browser, first on a phone.
+  const owner=async(link:string,width=390)=>{
+    const view=await (await browser.newContext({viewport:{width,height:900}})).newPage();
+    view.setDefaultTimeout(8000);
+    view.on('pageerror',(error:Error)=>errors.push(error.message));
+    await view.goto(link);
+    await view.waitForSelector('#ask');
+    return view;
+  };
+  const link=(await page.textContent('#approval-link'))!;
+  const wide=await owner(link,1100);
+  if(shots)await wide.screenshot({path:shots+'/owner-age.png',fullPage:true});
+  await wide.context().close();
+  const mine=await owner(link);
+  await fits(mine);
+  assert.equal(await mine.locator('[name=month]').inputValue(),'');
+  if(shots)await mine.screenshot({path:shots+'/owner-age-phone.png',fullPage:true});
+  // Keyboard only, the way somebody without a mouse would answer.
+  await mine.focus('[name=month]');
+  await mine.keyboard.type('March');
+  await mine.keyboard.press('Tab');
+  await mine.keyboard.type('1990');
+  await mine.keyboard.press('Tab');
+  await mine.keyboard.press('Space');
+  await mine.focus('#yes');
+  await mine.keyboard.press('Enter');
+  await mine.getByText('Your Dot can carry on now').waitFor();
+  assert.ok(!mine.url().includes('1990'));
+  await page.waitForSelector('#human',{timeout:15000});
   const lines=()=>page.locator('#puzzle li').allTextContents();
   const first=await lines();
   assert.equal(first.length,5);
@@ -55,18 +82,23 @@ try{
   const other=await visit();
   await fits(other);
   await other.fill('#username','fresh_dot');
-  await other.check('#owner-yes');
   await other.click('#start-button');
   await other.waitForSelector('#taken');
   await other.click('#another');
   await other.fill('#username','second_dot');
   await other.click('#start-button');
-  await other.waitForSelector('#human');
+  await other.waitForFunction(()=>(document.querySelector('#taken') as HTMLElement).hidden);
   await fits(other);
-  if(shots)await other.screenshot({path:shots+'/join-puzzle-phone.png',fullPage:true});
-  await other.click('#use-owner');
-  await other.waitForSelector('#approval-link');
-  assert.equal(await other.isVisible('#taken'),false);
+  if(shots)await other.screenshot({path:shots+'/join-link-phone.png',fullPage:true});
+  // Too young: the request ends, and the page never says why or keeps the answer.
+  const young=await owner((await other.textContent('#approval-link'))!);
+  await young.selectOption('[name=month]','1');
+  await young.fill('[name=year]',String(new Date().getFullYear()-12));
+  await young.check('[name=terms]');
+  await young.click('#yes');
+  await young.getByText('You can’t connect a Dot').waitFor();
+  assert.equal(await young.isVisible('#age-form'),false);
+  if(shots)await young.screenshot({path:shots+'/owner-refused-phone.png',fullPage:true});
   // A cleared browser gets back in with the code, then keeps its own key.
   const wiped=await visit();
   await wiped.waitForSelector('#use-code');
@@ -90,7 +122,7 @@ try{
   await page.goto(demo.origin+'/connect');
   await page.waitForSelector('#start');
   assert.deepEqual(errors,[]);
-  console.log('PASS a Dot joined on its owner’s yes, came back by key and by backup code, and could still choose GitHub approval');
+  console.log('PASS a Dot joined on its owner’s yes, came back by key and by backup code, and a too-young owner was refused');
 }finally{
   await browser.close();
   demo.server.close();

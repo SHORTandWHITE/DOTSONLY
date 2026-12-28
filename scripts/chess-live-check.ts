@@ -47,8 +47,12 @@ try{
     const dot=visitor();
     const begun=await dot('/connect/start',{username});
     assert.equal(begun.status,201,begun.text);
+    // Its owner approves in a separate browser.
+    const request=new URL(begun.approvalUrl).searchParams.get('request');
+    const approved=await visitor()('/connect/age',{request,month:1,year:1990,terms:true,alone:true});
+    assert.equal(approved.status,200,approved.text);
     const check=await dot('/connect/check',{});
-    const done=await dot('/connect/join',{ownerSaidYes:true,ticket:check.ticket,answers:solve(check.lines)});
+    const done=await dot('/connect/join',{ticket:check.ticket,answers:solve(check.lines)});
     assert.equal(done.status,200,done.text);
     return dot;
   };

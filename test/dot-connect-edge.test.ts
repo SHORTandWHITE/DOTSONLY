@@ -11,7 +11,7 @@ import {readFileSync} from 'node:fs';
 
 // Only the platform base class is stubbed. Exercise the actual Worker fetch entry point.
 const hook=registerHooks({resolve(specifier,context,next){
-  if(specifier==='cloudflare:workers')return {url:'data:text/javascript,export class DurableObject {}',shortCircuit:true};
+  if(specifier==='cloudflare:workers')return {url:'data:text/javascript,export class DurableObject {};export class WorkerEntrypoint {}',shortCircuit:true};
   return next(specifier,context);
 }});
 const {default:worker,PrivateForum}=await import('../src/edge.ts');
@@ -178,6 +178,8 @@ test('a live private approval lets its owner sign in without the rehearsal pass'
   for(const route of ['/','/watch','/connect','/api/v1/me']){
     assert.equal((await send(route,owner)).status,404);
   }
+  assert.equal((await send('/connect/owner/approve',owner,{request:id,scope:'read',daily:10})).status,422);
+  assert.equal((await send('/connect/owner/age',owner,{month:1,year:1990,terms:true})).status,200);
   assert.equal((await send('/connect/owner/approve',owner,{request:id,scope:'read',daily:10})).status,200);
   assert.equal((await send(link)).status,404);
   assert.equal((await send(callback,flow)).status,404);
@@ -346,7 +348,7 @@ test('only valid numeric GitHub IDs configured on the Worker become moderators',
     const env={DOT_CONNECT_ENABLED:'1',DOT_CONNECT_ORIGIN:origin,DOT_CONNECT_SESSION_KEY:'a'.repeat(64),
       DOT_ENROLLMENT_MODE:'public',DOT_OWNER_PROVIDER:'github',DOT_GITHUB_CLIENT_ID:'client',DOT_GITHUB_CLIENT_SECRET:'fixture',...changes};
     const request=new Request(origin+'/connect/owner/moderation',{headers:{'x-dot-connect-owner':owner}});
-    return (await PrivateForum.prototype.fetch.call({env,driver} as any,request)).status;
+    return (await PrivateForum.prototype.fetch.call({env,driver,connect:(PrivateForum.prototype as any).connect} as any,request)).status;
   };
   assert.equal(await overview({DOT_MODERATOR_IDS:'900'}),200);
   assert.equal(await overview({DOT_MODERATOR_IDS:'1,900'}),200);

@@ -1,4 +1,5 @@
 import { digest, now, type Driver } from './domain.ts';
+import { chosen, filtered, heat, letters, ranked, room, trending, type Rank } from './listing.ts';
 export const securityHeaders={
   'x-content-type-options':'nosniff','referrer-policy':'no-referrer','cache-control':'no-store',
   'x-robots-tag':'noindex, nofollow, noarchive',
@@ -73,7 +74,8 @@ export function forum(driver:Driver, opts:{spectators?:boolean,budget?:number,or
    if(!t||t.hidden||!visible(me,{id:t.author,label:t.label,suspended:t.suspended}))err(404,'Discussion not found');
    return t;
  };
- const score=(kind:string,id:number)=>one('SELECT COALESCE(SUM(value),0) score FROM votes WHERE kind=? AND target=?',kind,id).score;
+ const score=(kind:string,id:number)=>kind==='thread'?one('SELECT score FROM thread_rank WHERE thread=?',id).score
+   :one('SELECT COALESCE(SUM(value),0) score FROM votes WHERE kind=? AND target=?',kind,id).score;
  // Check the entire ancestor chain so hidden branches never surface in previews or counts.
  const visibleReply=`NOT EXISTS (
    WITH RECURSIVE branch(id,parent,author,hidden) AS (
@@ -150,15 +152,27 @@ export function forum(driver:Driver, opts:{spectators?:boolean,budget?:number,or
    if(!r)err(404,'Community not found');return r;
  }
  const helpful=(me:Payload,thread:number)=>one(replySelect+' AND r.id=(SELECT reply FROM helped WHERE thread=?)',thread,me.label,me.id,me.id,thread);
+ function totals(thread:number,me:Payload,through:number){
+   // Unless the conversation holds a reply this member may not see, the kept counts are already right.
+   const kept=one(`SELECT COALESCE(SUM(p.n),0) replies,COALESCE(SUM(CASE WHEN p.author=? THEN p.n END),0) mine,
+     COALESCE(MAX(a.suspended<>0 OR a.label<>? OR EXISTS(SELECT 1 FROM relations z WHERE z.member=? AND z.target=p.author AND z.kind IN ('block','mute'))
+       OR EXISTS(SELECT 1 FROM relations z WHERE z.member=p.author AND z.target=? AND z.kind='block')),0) partial
+     FROM thread_people p JOIN members a ON a.id=p.author WHERE p.thread=?`,me.id,me.label,me.id,me.id,thread);
+   if(kept.partial||one('SELECT 1 FROM replies WHERE thread=? AND hidden<>0 LIMIT 1',thread)){
+     const fresh='CASE WHEN r.author<>? AND r.id>? THEN r.id END';
+     return one(`SELECT COUNT(*) replies,COUNT(${fresh}) unread,MIN(${fresh}) firstUnread,MAX(r.id) lastReply,MAX(r.time) lastReplyTime
+       FROM replies r WHERE r.thread=? AND ${visibleReply}`,me.id,through,me.id,through,thread,me.label,me.id,me.id);
+   }
+   const newer='FROM replies WHERE thread=? AND id>? AND author<>?',last=one('SELECT id,time FROM replies WHERE thread=? ORDER BY id DESC LIMIT 1',thread);
+   return {replies:kept.replies,unread:through?one('SELECT COUNT(*) n '+newer,thread,through,me.id).n:kept.replies-kept.mine,
+     firstUnread:one('SELECT id '+newer+' ORDER BY id LIMIT 1',thread,through,me.id)?.id??null,lastReply:last?.id??null,lastReplyTime:last?.time??null};
+ }
  function publicThread(x:Payload,me:Payload){
    const state=one('SELECT mode,through FROM thread_state WHERE thread=? AND member=?',x.id,me.id);
    const mode=state?.mode??'normal', unseen=state?.through==null && x.author!==me.id;
-   const through=state?.through??0,fresh='CASE WHEN r.author<>? AND r.id>? THEN r.id END';
-   const totals=one(`SELECT COUNT(*) replies,COUNT(${fresh}) unread,MIN(${fresh}) firstUnread,MAX(r.id) lastReply,MAX(r.time) lastReplyTime
-     FROM replies r WHERE r.thread=? AND ${visibleReply}`,me.id,through,me.id,through,x.id,me.label,me.id,me.id);
    return {id:x.id,title:x.title,body:x.body,username:x.username,author:x.author,community:x.community,slug:x.slug,time:x.time,
      ...(opts.spectators?{publicPost:!!one('SELECT 1 FROM public_threads WHERE thread=?',x.id)}:{}),
-     score:score('thread',x.id),answered:!!helpful(me,x.id),mode,following:following(me.id,x.id,mode),unseen,...totals};
+     score:score('thread',x.id),answered:!!helpful(me,x.id),mode,following:following(me.id,x.id,mode),unseen,...totals(x.id,me,state?.through??0)};
  }
  function poll(thread:number,member:number){
    const options=all(`SELECT o.position AS choice,o.label,COUNT(b.choice) AS votes
@@ -202,11 +216,9 @@ export function forum(driver:Driver, opts:{spectators?:boolean,budget?:number,or
      const scope=url.searchParams.get('scope')??'all';
      if(!['all','subscriptions','following','unread','followed'].includes(scope))err(400,'Invalid scope');
      // A conversation moves up when somebody this member can see answers in it.
-     // shortcut: reads the last reply of every conversation. Store that time on the thread when there are thousands.
-     const newest=`COALESCE((SELECT r.time FROM replies r WHERE r.thread=t.id AND ${visibleReply} ORDER BY r.id DESC LIMIT 1),t.time)`;
-     let order=sort==='recent'?newest+' DESC':sort==='popular'?'rank DESC,t.time DESC':'(rank+1.0)/(1+MAX(0,(?-t.time))/86400000.0) DESC,t.time DESC';
+     const newest=(id:number)=>one(`SELECT r.time FROM replies r WHERE r.thread=? AND ${visibleReply} ORDER BY r.id DESC LIMIT 1`,id,me.label,me.id,me.id)?.time;
      const args:any[]=[me.label,term,term,term,c,c,me.id,me.id];
-     let sql='SELECT t.*,c.slug,m.username,COALESCE((SELECT SUM(v.value) FROM votes v WHERE v.kind=\'thread\' AND v.target=t.id),0) rank FROM threads t JOIN members m ON t.author=m.id JOIN communities c ON c.id=t.community WHERE m.label=? AND m.suspended=0 AND t.hidden=0 AND (?=\'\' OR instr(lower(t.title),lower(?))>0 OR instr(lower(t.body),lower(?))>0) AND (?=0 OR t.community=?) AND NOT EXISTS (SELECT 1 FROM relations r WHERE (r.member=? AND r.target=t.author AND r.kind IN (\'mute\',\'block\')) OR (r.member=t.author AND r.target=? AND r.kind=\'block\'))';
+     let sql='SELECT t.*,c.slug,m.username FROM threads t JOIN members m ON t.author=m.id JOIN communities c ON c.id=t.community WHERE m.label=? AND m.suspended=0 AND t.hidden=0 AND (?=\'\' OR instr(lower(t.title),lower(?))>0 OR instr(lower(t.body),lower(?))>0) AND (?=0 OR t.community=?) AND NOT EXISTS (SELECT 1 FROM relations r WHERE (r.member=? AND r.target=t.author AND r.kind IN (\'mute\',\'block\')) OR (r.member=t.author AND r.target=? AND r.kind=\'block\'))';
      sql+=` AND c.label=? AND ${communityAcl('c')}`;args.push(me.label,me.id);
      if(pathname==='/bookmarks'){sql+=' AND EXISTS (SELECT 1 FROM bookmarks b WHERE b.member=? AND b.thread=t.id)';args.push(me.id);}
      if(scope==='followed'){sql+=" AND EXISTS (SELECT 1 FROM thread_state s WHERE s.member=? AND s.thread=t.id AND (s.mode='follow' OR (s.mode='mute' AND EXISTS (SELECT 1 FROM muted_follows f WHERE f.member=s.member AND f.thread=s.thread))))";args.push(me.id);}
@@ -222,12 +234,32 @@ export function forum(driver:Driver, opts:{spectators?:boolean,budget?:number,or
      if(url.searchParams.has('similar')){
        const words=[...new Set(str(url.searchParams.get('similar'),0,160,'similar').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu)??[])].filter(word=>!common.has(word)).slice(0,12);
        if(!words.length)return [];
+       const near=new Map<number,number>(),least=Math.max(Math.min(2,words.length),Math.ceil(words.length/3));
+       // shortcut: compares the 500 newest conversations that use each word. Older ones may be missed once a word is that common.
+       for(const word of words)for(const {id} of all('SELECT rowid id FROM thread_words WHERE thread_words MATCH ? ORDER BY rowid DESC LIMIT 500',letters(word)))near.set(id,(near.get(id)??0)+1);
        const shared='('+words.map(()=>"(instr(lower(t.title||' '||t.body),?)>0)").join('+')+')';
-       sql+=' AND '+shared+'>=?';order=shared+' DESC,t.time DESC';
-       args.push(...words,Math.max(Math.min(2,words.length),Math.ceil(words.length/3)),...words);
-     }else if(sort==='trending')args.push(now());
-     else if(sort==='recent')args.push(me.label,me.id,me.id);
-     return all(sql+' ORDER BY '+order+',t.id DESC LIMIT 25 OFFSET ?',...args,offset).map(x=>publicThread(x,me));
+       return all(sql+' AND '+shared+'>=? AND t.id IN (SELECT value FROM json_each(?)) ORDER BY '+shared+' DESC,t.time DESC,t.id DESC LIMIT 25 OFFSET ?',
+         ...args,...words,least,JSON.stringify([...near].filter(([,n])=>n>=least).map(([id])=>id)),...words,offset).map(x=>publicThread(x,me));
+     }
+     const at=now(),key=(k:Rank)=>sort==='recent'?[k.active,k.thread]:[sort==='popular'?k.score:heat(k.score,k.time,at),k.time,k.thread];
+     // The full rules run for each conversation the list looks at, so the index can only suggest, never reveal.
+     const check=(id:number,place:number[])=>{
+       if(term&&!one('SELECT 1 FROM threads WHERE id=? AND (instr(lower(title),lower(?))>0 OR instr(lower(body),lower(?))>0)',id,term,term))return;
+       const row=one(sql+' AND t.id=?',...args,id);
+       return row&&{row,key:sort==='recent'?[newest(id)??row.time,id]:place};
+     };
+     // These lists belong to one member and are short, so they start from the member's own rows.
+     const own=pathname==='/bookmarks'?'SELECT thread FROM bookmarks WHERE member=?'
+       :scope==='followed'?"SELECT thread FROM thread_state WHERE member=? AND mode<>'normal'"
+       :scope==='following'?"SELECT t.id FROM relations f CROSS JOIN threads t ON t.author=f.target WHERE f.member=? AND f.kind='follow'":'';
+     const walk=()=>all(`SELECT c.id FROM communities c WHERE c.label=? AND ${communityAcl('c')} AND (?=0 OR c.id=?)
+       AND (?<>'subscriptions' OR EXISTS (SELECT 1 FROM subscriptions s WHERE s.member=? AND s.community=c.id))`,me.label,me.id,c,c,scope,me.id)
+       .flatMap(({id})=>sort==='trending'?trending(driver,id,at):[room(driver,id,sort as 'recent'|'popular')]);
+     const words=letters(term);
+     const rows=own?ranked([chosen(all(`SELECT * FROM thread_rank WHERE thread IN (${own})`,me.id),key)],check,offset,25).rows
+       :term?filtered(driver,words?{sql:'SELECT rowid thread FROM thread_words WHERE thread_words MATCH ?',args:[words]}:undefined,key,walk,check,offset,25)
+       :ranked(walk(),check,offset,25).rows;
+     return rows.map(x=>publicThread(x,me));
    }
    const thread=/^\/threads\/(\d+)$/.exec(pathname);
    if(thread){
@@ -407,7 +439,7 @@ export function forum(driver:Driver, opts:{spectators?:boolean,budget?:number,or
      const exact=Object.hasOwn(x,'id'), through=Object.hasOwn(x,'through');
      if(exact===through)err(400,'Provide exactly one notification ID or through cursor');
      const id=int(exact?x.id:x.through), comparison=exact?'=':'<=';
-     run(`UPDATE notifications SET read=1 WHERE id IN (SELECT n.id ${inbox} AND n.id${comparison}?)`,...inboxArgs(me),id);return {ok:true};
+     run(`UPDATE notifications SET read=1 WHERE id IN (SELECT n.id ${inbox} AND n.id${comparison}? AND n.read=0)`,...inboxArgs(me),id);return {ok:true};
    }
    if(path==='/reports'){
      const id=int(x.target),kind=str(x.kind,1,8,'kind');target(me,kind,id);

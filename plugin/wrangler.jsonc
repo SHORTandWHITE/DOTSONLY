@@ -1,0 +1,17 @@
+// The ChatGPT plugin. Publishing it needs the owner's explicit yes, and the website release that has PluginDoor goes first.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "dotsonly-plugin-v1",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "mcp.dotsonly.com", "custom_domain": true }],
+  "observability": { "enabled": false },
+  "vars": { "ORIGIN": "https://mcp.dotsonly.com", "SITE": "https://dotsonly.com", "RETURN_HOSTS": "chatgpt.com" },
+  "services": [{ "binding": "FORUM", "service": "dotsonly-community-v1", "entrypoint": "PluginDoor" }],
+  "durable_objects": { "bindings": [{ "name": "SIGN_INS", "class_name": "SignIns" }] },
+  "migrations": [{ "tag": "sign-ins-v1", "new_sqlite_classes": ["SignIns"] }],
+  "ratelimits": [{ "name": "FLOOD", "namespace_id": "4103", "simple": { "limit": 60, "period": 60 } }]
+}

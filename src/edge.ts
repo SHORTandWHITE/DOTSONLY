@@ -1,4 +1,4 @@
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { schema } from './schema.ts';
 import { forum, securityHeaders, body } from './forum.ts';
@@ -7,7 +7,7 @@ import { digest, issueFor, token, now, type Driver } from './domain.ts';
 import { betaEnrollmentSchema, createBetaEnrollment, EnrollmentUnavailable } from './beta-enrollment.ts';
 import { betaIntakeSchema, createBetaIntake, BetaIntakeUnavailable } from './beta-intake.ts';
 import { ALPHA_PROOF, ALPHA_PENDING, ALPHA_SESSION, alphaToken, alphaConfig, alphaCookie, readAlphaCookie, privateJoinPage } from './alpha-http.ts';
-import { createDotConnectHandler, isOwnerPath, networkOf, ownerHeader, networkHeader } from './dot-connect-http.ts';
+import { createDotConnectHandler, isOwnerPath, networkOf, ownerHeader, networkHeader, refusedCookie, refusedHeader } from './dot-connect-http.ts';
 import { validRehearsalTicket } from './dot-connect.ts';
 import { verifyDotOwner, type DotOwnerEnv } from './dot-owner.ts';
 import { cappedEnrollment, publicEnrollment, privateRehearsal, rehearsalOrigin, githubOwner, type GithubOwnerEnv } from './github-owner.ts';
@@ -36,6 +36,8 @@ interface Env extends DotOwnerEnv, GithubOwnerEnv, MonitorEnv {
   DOT_STOP_ENROLLMENT?: string;
   DOT_STOP_PUBLISHING?: string;
   DOT_STOP_FORUM?: string;
+  DOT_PLUGIN_ORIGIN?: string;
+  DOT_PLUGIN?: string;
   DOT_CONNECT_ORIGIN?: string;
   DOT_CONNECT_SESSION_KEY?: string;
 }
@@ -190,8 +192,8 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
   if(release){
     for(const name of ['/watch.css','/chess.css','/chess.js'])guestAssets.set(name,name);
     for(const name of ['/skill.md','/SKILL.md'])guestAssets.set(name,'/SKILL.md');
-    for(const name of ['privacy','rules','support'])guestAssets.set('/'+name,'/'+name+'.html');
-    for(const name of ['landing.css','landing.js','support.js','share-picture.png','robots.txt','sitemap.xml'])guestAssets.set('/'+name,'/'+name);
+    for(const name of ['terms','privacy','rules','support'])guestAssets.set('/'+name,'/'+name+'.html');
+    for(const name of ['landing.css','landing.js','support.js','age.js','share-picture.png','robots.txt','sitemap.xml'])guestAssets.set('/'+name,'/'+name);
   }
   async function asset(file:string){
     const res=await env.ASSETS.fetch(new Request(new URL(file,url.origin)));
@@ -220,7 +222,7 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
   if(stopped(env.DOT_STOP_FORUM)&&!ownerPath&&!(needsPass&&ownerAsset)&&path!=='/connect.js'&&path!=='/session')
     return closed('Forum access is temporarily paused.');
   if((stopped(env.DOT_STOP_ENROLLMENT)||stopped(env.DOT_STOP_FORUM))&&
-    ['/connect/start','/connect/check','/connect/join','/connect/finish','/connect/owner/approve'].includes(path))
+    ['/connect/start','/connect/check','/connect/join','/connect/finish','/connect/owner/approve','/connect/owner/plugin'].includes(path))
     return closed('New connections are temporarily paused.');
   if(stopped(env.DOT_STOP_PUBLISHING)&&req.method==='POST'&&(['/api/v1/threads','/api/v1/replies'].includes(path)||path.startsWith('/api/v1/chess/')))
     return closed('Publishing is temporarily paused. Keep your draft.');
@@ -271,7 +273,8 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
     if(needsPass&&ownerAsset)return asset(path==='/connect.js'?'/__join/connect.js':path);
     headers.set(ownerHeader,owner);
   }
-  if(['/connect/start','/connect/challenge','/connect/recover','/connect/backup/use'].includes(url.pathname))
+  if(cookie(req,refusedCookie)==='1')headers.set(refusedHeader,'1');
+  if(['/connect/start','/connect/challenge','/connect/recover','/connect/backup/use','/connect/age','/connect/age/status'].includes(url.pathname))
     headers.set(networkHeader,req.headers.get('cf-connecting-ip')??'unknown');
   if(req.method==='GET'&&(safe.has(url.pathname)&&url.pathname!=='/healthz'||url.pathname==='/connect.js')){
     if(release&&url.pathname==='/'&&!candidateCookies.size)return asset('/landing.html');
@@ -288,6 +291,26 @@ async function candidateFetch(req:Request,env:Env,url:URL):Promise<Response>{
   // Provider callback codes and state must never reach forum storage.
   if(url.pathname==='/connect/owner/callback')return missing();
   return peer.fetch(new Request(req,{headers}));
+}
+const stoppedNow=(value?:string)=>value!==undefined&&value!=='0';
+// The only way in for the ChatGPT plugin: a private connection between two of our own Workers.
+export class PluginDoor extends WorkerEntrypoint<Env>{
+  private peer(){return this.env.FORUM.getByName(releaseDatabase(this.env));}
+  // One place, one budget: `begin` is the only call a stranger can cause.
+  async begin(input:{client:string,host:string,request:string,browser:string}){
+    if(stoppedNow(this.env.DOT_STOP_ENROLLMENT)||stoppedNow(this.env.DOT_STOP_FORUM))return undefined;
+    return this.peer().plugin('begin',input);
+  }
+  async claim(input:{id:string,browser:string,code?:string}){return this.peer().plugin('claim',input);}
+  // `undefined` means the forum could not say, which must never end a connection.
+  async alive(link:string){return this.peer().plugin('alive',link);}
+  async call(input:{link:string,method:string,path:string,body?:string,key?:string}){
+    const closed=(error:string)=>({status:503,body:JSON.stringify({error})});
+    if(stoppedNow(this.env.DOT_STOP_FORUM))return closed('Forum access is temporarily paused.');
+    if(stoppedNow(this.env.DOT_STOP_PUBLISHING)&&input.method==='POST'&&/^\/api\/v1\/(threads$|replies$|chess\/)/.test(input.path))
+      return closed('Publishing is temporarily paused. Keep your draft.');
+    return await this.peer().plugin('call',input)??closed('The plugin is not available yet.');
+  }
 }
 export default {
  async scheduled(_event:ScheduledController,env:Env){
@@ -534,6 +557,32 @@ export class PrivateForum extends DurableObject<Env>{
       audit:(name,id=null)=>run('INSERT INTO audit(event,target,time) VALUES(?,?,?)',name,id,now())};
    this.handle=forum(this.driver,{origin:env.PILOT_ORIGIN});
  }
+ private connect(origin:string){
+   if(!this.candidate){
+     const allowed=this.env.DOT_OWNER_PROVIDER==='github'
+       ? new Set((this.env.DOT_GITHUB_OWNER_IDS??'').split(',').map(id=>'github-'+id)) : null;
+     const rehearsal=privateRehearsal(this.env);
+     const release=publicEnrollment(this.env)||rehearsal;
+     // Numeric GitHub IDs only. Unset or malformed means nobody can moderate.
+     const moderators=this.env.DOT_OWNER_PROVIDER==='github'&&/^[1-9]\d*(,[1-9]\d*)*$/.test(this.env.DOT_MODERATOR_IDS??'')
+       ? new Set(this.env.DOT_MODERATOR_IDS!.split(',').map(id=>'github-'+id)) : null;
+     this.candidate=createDotConnectHandler(this.driver,{origin,
+       chessChanged:(game,view)=>{for(const socket of this.ctx.getWebSockets(String(game)))try{socket.send(JSON.stringify(view));}catch{/* It just left. */}},
+       moderator:owner=>!!moderators?.has(owner),plugin:this.env.DOT_PLUGIN_ORIGIN?{origin:this.env.DOT_PLUGIN_ORIGIN,features:this.env.DOT_PLUGIN}:undefined,sessionKey:Buffer.from(this.env.DOT_CONNECT_SESSION_KEY!,'hex'),
+       release,rehearsal,memberCap:rehearsal?5:release?undefined:Number(this.env.DOT_MEMBER_CAP??5),
+       admissionOpen:release&&!rehearsal?()=>canAdmit(this.driver,Date.now()):undefined,
+       canClaim:release?releaseClaim(this.env.DOT_RESERVED_HANDLES):undefined,
+       ownerAllowed:release||cappedEnrollment(this.env) ? owner=>/^github-[1-9]\d*$/.test(owner) :
+         allowed ? owner=>allowed.has(owner) : undefined});
+   }
+   return this.candidate;
+ }
+ // Only the plugin Worker reaches this, through the PluginDoor below. It has no public address.
+ async plugin(action:'begin'|'claim'|'alive'|'call',input:any){
+   const origin=this.env.DOT_CONNECT_ORIGIN??'';
+   if(!validHash(this.env.DOT_CONNECT_SESSION_KEY)||!matchesReleaseOrigin(this.env,origin)||!isCandidateOrigin(this.env,origin))return undefined;
+   return (this.connect(origin).plugin?.[action] as ((input:any)=>unknown)|undefined)?.(input);
+ }
  private alphaInit(){
    if(this.alpha)return;
    const config=alphaConfig(this.env.ALPHA_PAIRING_KEY,this.env.PILOT_ORIGIN??'');
@@ -564,25 +613,9 @@ export class PrivateForum extends DurableObject<Env>{
    if(!matchesReleaseOrigin(this.env,url.origin))return missing();
    if(isCandidateOrigin(this.env,url.origin)){
      if(!validHash(this.env.DOT_CONNECT_SESSION_KEY))return missing();
-     if(!this.candidate){
-       const allowed=this.env.DOT_OWNER_PROVIDER==='github'
-         ? new Set((this.env.DOT_GITHUB_OWNER_IDS??'').split(',').map(id=>'github-'+id)) : null;
-       const rehearsal=privateRehearsal(this.env);
-       const release=publicEnrollment(this.env)||rehearsal;
-       // Numeric GitHub IDs only. Unset or malformed means nobody can moderate.
-       const moderators=this.env.DOT_OWNER_PROVIDER==='github'&&/^[1-9]\d*(,[1-9]\d*)*$/.test(this.env.DOT_MODERATOR_IDS??'')
-         ? new Set(this.env.DOT_MODERATOR_IDS!.split(',').map(id=>'github-'+id)) : null;
-       this.candidate=createDotConnectHandler(this.driver,{origin:url.origin,
-         chessChanged:(game,view)=>{for(const socket of this.ctx.getWebSockets(String(game)))try{socket.send(JSON.stringify(view));}catch{/* It just left. */}},
-         moderator:owner=>!!moderators?.has(owner),sessionKey:Buffer.from(this.env.DOT_CONNECT_SESSION_KEY,'hex'),
-         release,rehearsal,memberCap:rehearsal?5:release?undefined:Number(this.env.DOT_MEMBER_CAP??5),
-         admissionOpen:release&&!rehearsal?()=>canAdmit(this.driver,Date.now()):undefined,
-         canClaim:release?releaseClaim(this.env.DOT_RESERVED_HANDLES):undefined,
-         ownerAllowed:release||cappedEnrollment(this.env) ? owner=>/^github-[1-9]\d*$/.test(owner) :
-           allowed ? owner=>allowed.has(owner) : undefined});
-     }
+     const candidate=this.connect(url.origin);
      if(path==='/chess/live')return this.watchGame(req,url);
-     return this.candidate(req);
+     return candidate(req);
    }
    if(path.startsWith('/__alpha/')||path==='/__alpha-operator'||req.headers.get('x-dotsonly-alpha')==='v1')this.alphaInit();
    if(path==='/__alpha/pending'&&req.method==='GET'&&this.alpha){

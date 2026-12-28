@@ -83,7 +83,12 @@ export function createModeration(driver:Driver,grants:Grants){
       const {id:member,owner_ref}=target;
       // Disconnecting runs its own transaction, and is safe to have done if the erase fails.
       grants.disconnect(owner_ref);
-      tx(()=>{erase(member);audit('account-deleted',member);});
+      tx(()=>{
+        erase(member);audit('account-deleted',member);
+        const owner=owner_ref.split('|',1)[0];
+        if(one("SELECT 1 FROM sqlite_master WHERE name='dot_owner_age'")&&!one("SELECT 1 FROM dot_connect_owners WHERE owner_ref=?1 OR owner_ref GLOB ?1||'|*'",owner))
+          run('DELETE FROM dot_owner_age WHERE owner=?',owner);
+      });
       return ok;
     }
     return tx(()=>{
@@ -117,6 +122,14 @@ export function createModeration(driver:Driver,grants:Grants){
           run("UPDATE reports SET status='hidden' WHERE status='open' AND kind=? AND target IN (SELECT id FROM "+table+' WHERE author=?)',kind,row.id);
         }
         audit('moderation-'+action,row.id);
+        return ok;
+      }
+      // For an owner who mistyped their birth year. It only lets them answer again.
+      if(action==='ask-age'){
+        const owner=one('SELECT owner_ref FROM dot_connect_owners JOIN members m ON m.id=member_id WHERE m.username=?',String(input.username))?.owner_ref.split('|',1)[0];
+        if(!owner||!one("SELECT 1 FROM sqlite_master WHERE name='dot_owner_age'")||!one("DELETE FROM dot_owner_age WHERE owner=? AND status='under' RETURNING 1 ok",owner))
+          return fail(409,'That Dot was not stopped by the age question.');
+        audit('owner-age-asked-again');
         return ok;
       }
       if(action==='close'){

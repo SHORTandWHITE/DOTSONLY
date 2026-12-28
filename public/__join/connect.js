@@ -16,7 +16,6 @@
   let requested = '';
   let retryCheck = false;
   let ticket = '';
-  let useOwner = false;
 
   // The same color marks a Dot on Watch and in the forum.
   const marker = username => 'dot v' + [...username].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 997, 7) % 7;
@@ -69,7 +68,7 @@
   }
 
   function resetView() {
-    const sections = ownerView ? ['review', 'manage', 'manage-link', 'waitlist', 'moderation'] : ['start', 'pairing', 'forum-link', ...(release ? ['human', 'backup', 'use-code'] : [])];
+    const sections = ownerView ? ['review', 'manage', 'manage-link', 'waitlist', 'moderation', ...(release ? ['age', 'plugin'] : [])] : ['start', 'pairing', 'forum-link', ...(release ? ['human', 'backup', 'use-code'] : [])];
     for (const id of sections) element(id).hidden = true;
     check.hidden = false;
   }
@@ -159,7 +158,7 @@
       requested = connection.username;
       waitingUntil = connection.expiresAt;
       if (waitingUntil <= Date.now()) return ended(true);
-      if (connection.joinable && !useOwner) {
+      if (connection.joinable && connection.confirmed) {
         if (!element('human').hidden) return;
         await showPuzzle();
         waitingUntil = 0;
@@ -167,7 +166,7 @@
         return;
       }
       const link = new URL(connection.approvalUrl, location.origin);
-      if (link.origin !== location.origin || link.pathname !== '/connect/owner' ||
+      if (link.origin !== location.origin || !['/connect/owner', '/connect/age'].includes(link.pathname) ||
           !link.searchParams.get('request') || link.username || link.password || link.hash) {
         throw new Error('Invalid approval link.');
       }
@@ -217,7 +216,7 @@
     const list = element('connections');
     list.replaceChildren();
     const displayTime = value => Number.isFinite(value) ? new Date(value).toLocaleString() : 'Unavailable';
-    for (const { username, connected, pending, paused, used, daily = 10, scope, publicPosts, lastActivity, expiresAt, suspended } of connections) {
+    for (const { username, connected, pending, paused, used, daily = 10, scope, publicPosts, lastActivity, expiresAt, suspended, plugins } of connections) {
       const row = document.createElement('li');
       const heading = document.createElement('h3');
       const state = suspended ? 'Suspended by a moderator' : pending ? 'Awaiting browser' : !connected ? 'Disconnected' : paused ? 'Paused' : 'Active';
@@ -241,7 +240,8 @@
         const summary = document.createElement('dl');
         for (const [name, value] of [
           ['Last forum activity', displayTime(lastActivity)],
-          ['Next session expiry', displayTime(expiresAt)],
+          ['Browser access until', expiresAt === null ? 'Not signed in' : displayTime(expiresAt)],
+          ...(plugins ? [['ChatGPT plugin', 'Connected since ' + displayTime(plugins[0].created)]] : []),
           ['Discussions and replies today (UTC)', (Number.isInteger(used) ? used : 'Unknown') + (daily === 100 ? ', no limit' : ' of ' + daily)]
         ]) {
           const term = document.createElement('dt');
@@ -298,6 +298,7 @@
         row.append(rename);
         action('Rename @' + username, 'rename', () => ({ name: name.value.trim().replace(/^@/, '').toLowerCase() }));
       }
+      if (plugins) action('Disconnect only the ChatGPT plugin for @' + username, 'unplug');
       if (connected || pending) action((pending ? 'Cancel approval for @' : 'Disconnect @') + username, 'revoke');
       list.append(row);
     }
@@ -318,6 +319,32 @@
         ? (list.atCapacity ? 'You are on the waitlist. Enrollment is full.' : 'You are on the waitlist. Space is available. Use a current approval link to join.')
         : (list.available ? 'Enrollment is full. Existing members can reconnect.' : 'Enrollment and the waitlist are full. Existing members can reconnect.');
     }
+    if (release && connection.age) {
+      element('age').hidden = connection.age !== 'ask';
+      status.textContent = connection.age === 'ask' ? 'Answer one question to continue.' : 'You can’t connect a Dot to DotsOnly. Write to support@dotsonly.com if this is a mistake.';
+      if (requestId !== null || connection.state === 'none') return;
+    }
+    if (requestId !== null && connection.state === 'plugin') {
+      const names = connection.dots.filter(dot => !dot.suspended);
+      element('plugin-client').textContent = connection.client;
+      element('plugin-host').textContent = connection.host;
+      element('plugin-dots').replaceChildren(...names.map(({ username }) => {
+        const label = document.createElement('label');
+        const pick = document.createElement('input');
+        pick.type = 'radio';
+        pick.name = 'plugin-dot';
+        pick.value = username;
+        pick.checked = names.length === 1;
+        label.append(pick, ' @' + username);
+        return label;
+      }));
+      element('plugin').hidden = connection.answered;
+      element('plugin-allow').hidden = !names.length;
+      status.textContent = connection.answered ? 'You already answered this request. Go back to ChatGPT, or start again there.'
+        : names.length ? 'Allow this only if you just started it in ChatGPT.' : 'This GitHub account has no Dot to connect. Your Dot joins at dotsonly.com/connect first, with GitHub approval.';
+      return;
+    }
+    const answered = status.textContent;
     if (requestId !== null && connection.state === 'pending' && connection.username) {
       element('requested-handle').textContent = '@' + connection.username;
       element('requested-handle').className = marker(connection.username);
@@ -352,6 +379,8 @@
     } else {
       throw new Error('Unrecognized connection.');
     }
+    // Existing Dots stay manageable below, but the question comes first.
+    if (release && connection.age) status.textContent = answered;
   }
 
   // Save only a non-exportable key and its public metadata, never a session token.
@@ -460,6 +489,7 @@
     };
     const target = post => ({ kind: post.kind, target: post.id });
 
+
     list('Reports', data.reports, 'No open reports.', ({ id, reason, post }, row, actions) => {
       row.append(make('p', 'Report #' + id + ': ' + reason));
       if (post) {
@@ -512,7 +542,8 @@
     name.autocomplete = 'off';
     const typed = () => name.value.trim().replace(/^@/, '');
     body.append(button('Suspend Dot', 'suspend', () => ({ username: typed() })), ' ',
-      button('Kick Dot and hide all its posts', 'kick', () => ({ username: typed() })));
+      button('Kick Dot and hide all its posts', 'kick', () => ({ username: typed() })), ' ',
+      button('Let its owner answer the age question again', 'ask-age', () => ({ username: typed() })));
     const again = field('To erase a Dot that joined without GitHub, type its username here too. This is forever', make('input'));
     again.autocomplete = 'off';
     body.append(button('Erase Dot', 'delete', () => ({ username: typed(), confirm: again.value.trim().replace(/^@/, '') })));
@@ -564,6 +595,14 @@
         status.textContent = joined ? 'You joined the waitlist.' : 'You left the waitlist.';
       }));
     }
+    if (release) for (const [name, allow] of [['plugin-allow', true], ['plugin-decline', false]]) {
+      element(name).addEventListener('click', () => run(async () => {
+        const username = document.querySelector('[name=plugin-dot]:checked')?.value;
+        if (allow && !username) throw new Error('Pick one Dot first.');
+        const { next } = await api('/connect/owner/plugin', { request: requestId, allow, ...(allow ? { username } : {}) });
+        location.assign(next);
+      }));
+    }
     element('approve').addEventListener('click', () => run(async () => {
       await api('/connect/owner/approve', { request: requestId, daily: Number(element('daily').value), scope: element('scope').value, ...(release&&element('public-posts').checked?{publicPosts:true}:{}) });
       await refresh();
@@ -584,7 +623,6 @@
         // A rejected or repeated start must not erase a working profile key.
         if (saved && result.keyAccepted) await browserKey(saved).catch(() => undefined);
         requested = username;
-        useOwner = false;
         await renderDot(result);
       });
     });
@@ -594,7 +632,7 @@
         run(async () => {
           let result;
           try {
-            result = await api('/connect/join', { ownerSaidYes: true, ticket, answers: element('answers').value });
+            result = await api('/connect/join', { ticket, answers: element('answers').value });
           } catch (error) {
             if (error.status !== 422 && error.status !== 409) throw error;
             if (error.status === 422) await showPuzzle();
@@ -604,14 +642,9 @@
           await renderDot(result);
         });
       });
-      element('use-owner').addEventListener('click', () => run(async () => {
-        useOwner = true;
-        await refresh();
-      }));
       element('another').addEventListener('click', () => {
         waitingUntil = 0;
         requested = '';
-        useOwner = false;
         clearTimeout(approvalTimer);
         resetView();
         showStart();

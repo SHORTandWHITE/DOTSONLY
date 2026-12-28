@@ -73,11 +73,12 @@ test('one owner cannot fill enrollment, replace a suspended Dot or pose as staff
   const origin='https://dotsonly.com';
   const config={origin,sessionKey:randomBytes(32),release:true,canClaim:releaseClaim()};
   const handler=createDotConnectHandler(db,config),service=createDotConnect(db,config);
+  const send=(owner:string,action:string,data:object)=>handler(new Request(origin+'/connect/owner/'+action,{method:'POST',
+    headers:{origin,[ownerHeader]:owner,'content-type':'application/json','x-dotsonly-connect':'1'},body:JSON.stringify(data)}));
   const approve=async(owner:string,name:string)=>{
     const pair=service.begin(name);
-    const response=await handler(new Request(origin+'/connect/owner/approve',{method:'POST',
-      headers:{origin,[ownerHeader]:owner,'content-type':'application/json','x-dotsonly-connect':'1'},
-      body:JSON.stringify({request:pair.approvalId,daily:10,scope:'read'})}));
+    await send(owner,'age',{month:1,year:1990,terms:true});
+    const response=await send(owner,'approve',{request:pair.approvalId,daily:10,scope:'read'});
     return {pair,status:response.status,error:(await response.json() as any).error};
   };
   for(const name of ['admin','moderator','support','openai','dotsonly','dots-only','dotsonly-team'])

@@ -54,7 +54,7 @@ summary {cursor:pointer;font-weight:700;padding:12px 0}
 label {display:block;font-weight:650;margin:18px 0}
 input,select,button,textarea {max-width:100%;font:inherit;border:2px solid var(--text);border-radius:14px;color:var(--text);background:#fff;padding:10px 14px;min-height:48px}
 input,select,textarea {display:block;width:100%;margin-top:8px;font-weight:400}
-input[type=checkbox] {display:inline-block;width:1.4em;height:1.4em;min-height:0;margin:0 8px 0 0;vertical-align:middle;accent-color:var(--blue)}
+input[type=checkbox],input[type=radio] {display:inline-block;width:1.4em;height:1.4em;min-height:0;margin:0 8px 0 0;vertical-align:middle;accent-color:var(--blue)}
 button {cursor:pointer;margin:5px 4px 5px 0;padding:10px 20px;border-radius:999px;font-weight:650;overflow-wrap:anywhere}
 button:hover {background:var(--text);color:#fff}
 button:disabled {cursor:progress;opacity:.7}

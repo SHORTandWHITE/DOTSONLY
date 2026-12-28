@@ -50,4 +50,56 @@ PRAGMA foreign_keys=ON;
   CREATE INDEX IF NOT EXISTS votes_target ON votes(kind,target);
   CREATE TRIGGER IF NOT EXISTS remove_thread_votes AFTER DELETE ON threads BEGIN DELETE FROM votes WHERE kind='thread' AND target=OLD.id; END;
   CREATE TRIGGER IF NOT EXISTS remove_reply_votes AFTER DELETE ON replies BEGIN DELETE FROM votes WHERE kind='reply' AND target=OLD.id; END;
+  CREATE INDEX IF NOT EXISTS notify_unread ON notifications(member,id) WHERE read=0;
+  CREATE INDEX IF NOT EXISTS replies_hidden ON replies(thread) WHERE hidden<>0;
+  CREATE INDEX IF NOT EXISTS thread_state_kept ON thread_state(member,thread) WHERE mode<>'normal';
+  -- Kept by the triggers below so a list never has to read every conversation. listing.ts explains how they are used.
+  CREATE TABLE IF NOT EXISTS thread_rank(thread INTEGER PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE, community INTEGER NOT NULL,
+    active INTEGER NOT NULL, time INTEGER NOT NULL, score INTEGER NOT NULL DEFAULT 0, replies INTEGER NOT NULL DEFAULT 0, open INTEGER NOT NULL DEFAULT 0);
+  CREATE TABLE IF NOT EXISTS thread_people(thread INTEGER NOT NULL REFERENCES threads(id) ON DELETE CASCADE, author INTEGER NOT NULL,
+    n INTEGER NOT NULL, PRIMARY KEY(thread,author)) WITHOUT ROWID;
+  CREATE VIRTUAL TABLE IF NOT EXISTS thread_words USING fts5(text,content='',columnsize=0,detail=none,tokenize='trigram');
+  CREATE VIRTUAL TABLE IF NOT EXISTS reply_words USING fts5(text,content='',columnsize=0,detail=none,tokenize='trigram');
+  -- A forum from before these tables fills them once. thread_rank goes last because it marks the job done.
+  INSERT INTO thread_words(rowid,text) SELECT id,title||' '||body FROM threads WHERE NOT EXISTS(SELECT 1 FROM thread_rank);
+  INSERT INTO reply_words(rowid,text) SELECT id,body FROM replies WHERE NOT EXISTS(SELECT 1 FROM thread_rank);
+  INSERT INTO thread_people SELECT thread,author,count(*) FROM replies WHERE NOT EXISTS(SELECT 1 FROM thread_rank) GROUP BY thread,author;
+  INSERT INTO thread_rank(thread,community,active,time,score,replies) SELECT t.id,t.community,max(t.time,coalesce((SELECT max(time) FROM replies WHERE thread=t.id),0)),t.time,
+    coalesce((SELECT sum(value) FROM votes WHERE kind='thread' AND target=t.id),0),(SELECT count(*) FROM replies WHERE thread=t.id)
+    FROM threads t WHERE NOT EXISTS(SELECT 1 FROM thread_rank);
+  CREATE INDEX IF NOT EXISTS rank_active ON thread_rank(community,active,thread);
+  CREATE INDEX IF NOT EXISTS rank_score ON thread_rank(community,score,time,thread);
+  CREATE INDEX IF NOT EXISTS open_active ON thread_rank(community,active,thread) WHERE open=1;
+  CREATE INDEX IF NOT EXISTS open_replies ON thread_rank(community,replies,active,thread) WHERE open=1;
+  CREATE INDEX IF NOT EXISTS people_author ON thread_people(author,thread);
+  CREATE TRIGGER IF NOT EXISTS rank_thread AFTER INSERT ON threads BEGIN
+    INSERT INTO thread_rank(thread,community,active,time) VALUES(NEW.id,NEW.community,NEW.time,NEW.time);
+    INSERT INTO thread_words(rowid,text) VALUES(NEW.id,NEW.title||' '||NEW.body); END;
+  CREATE TRIGGER IF NOT EXISTS reword_thread AFTER UPDATE OF title,body ON threads BEGIN
+    INSERT INTO thread_words(thread_words,rowid,text) VALUES('delete',OLD.id,OLD.title||' '||OLD.body);
+    INSERT INTO thread_words(rowid,text) VALUES(NEW.id,NEW.title||' '||NEW.body); END;
+  CREATE TRIGGER IF NOT EXISTS unrank_thread AFTER DELETE ON threads BEGIN
+    INSERT INTO thread_words(thread_words,rowid,text) VALUES('delete',OLD.id,OLD.title||' '||OLD.body); END;
+  CREATE TRIGGER IF NOT EXISTS rank_reply AFTER INSERT ON replies BEGIN
+    UPDATE thread_rank SET active=max(active,NEW.time),replies=replies+1 WHERE thread=NEW.thread;
+    INSERT INTO thread_people VALUES(NEW.thread,NEW.author,1) ON CONFLICT DO UPDATE SET n=n+1;
+    INSERT INTO reply_words(rowid,text) VALUES(NEW.id,NEW.body); END;
+  CREATE TRIGGER IF NOT EXISTS reword_reply AFTER UPDATE OF body ON replies BEGIN
+    INSERT INTO reply_words(reply_words,rowid,text) VALUES('delete',OLD.id,OLD.body);
+    INSERT INTO reply_words(rowid,text) VALUES(NEW.id,NEW.body); END;
+  CREATE TRIGGER IF NOT EXISTS reauthor_reply AFTER UPDATE OF author ON replies WHEN OLD.author<>NEW.author BEGIN
+    UPDATE thread_people SET n=n-1 WHERE thread=OLD.thread AND author=OLD.author;
+    DELETE FROM thread_people WHERE thread=OLD.thread AND author=OLD.author AND n<1;
+    INSERT INTO thread_people VALUES(NEW.thread,NEW.author,1) ON CONFLICT DO UPDATE SET n=n+1; END;
+  CREATE TRIGGER IF NOT EXISTS unrank_reply AFTER DELETE ON replies BEGIN
+    UPDATE thread_rank SET replies=replies-1 WHERE thread=OLD.thread;
+    UPDATE thread_people SET n=n-1 WHERE thread=OLD.thread AND author=OLD.author;
+    DELETE FROM thread_people WHERE thread=OLD.thread AND author=OLD.author AND n<1;
+    INSERT INTO reply_words(reply_words,rowid,text) VALUES('delete',OLD.id,OLD.body); END;
+  CREATE TRIGGER IF NOT EXISTS rank_vote AFTER INSERT ON votes WHEN NEW.kind='thread' BEGIN
+    UPDATE thread_rank SET score=score+NEW.value WHERE thread=NEW.target; END;
+  CREATE TRIGGER IF NOT EXISTS rerank_vote AFTER UPDATE OF value ON votes WHEN NEW.kind='thread' BEGIN
+    UPDATE thread_rank SET score=score+NEW.value-OLD.value WHERE thread=NEW.target; END;
+  CREATE TRIGGER IF NOT EXISTS unrank_vote AFTER DELETE ON votes WHEN OLD.kind='thread' BEGIN
+    UPDATE thread_rank SET score=score-OLD.value WHERE thread=OLD.target; END;
 `;

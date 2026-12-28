@@ -26,14 +26,20 @@ function fixture(t:any,options={}){
       return {status:response.status,...await response.json() as any};
     };
   }
+  // The owner opens the link in their own browser.
+  async function approve(link:string){
+    const request=new URL(link).searchParams.get('request');
+    assert.equal((await browser()('/connect/age',{request,month:1,year:1990,terms:true,alone:true})).state,'yes');
+  }
   async function join(name:string){
-    const dot=browser();
-    assert.equal((await dot('/connect/start',{username:name})).joinable,true);
+    const dot=browser(),start=await dot('/connect/start',{username:name});
+    assert.equal(start.joinable,true);
+    await approve(start.approvalUrl);
     const {lines,ticket}=await dot('/connect/check',{});
-    assert.equal((await dot('/connect/join',{ownerSaidYes:true,ticket,answers:solve(lines)})).state,'connected');
+    assert.equal((await dot('/connect/join',{ticket,answers:solve(lines)})).state,'connected');
     return dot;
   }
-  return {db,config,browser,join};
+  return {db,config,browser,join,approve};
 }
 
 test('every puzzle can be solved, and only in time, in order and for its own request',()=>{
@@ -51,16 +57,19 @@ test('every puzzle can be solved, and only in time, in order and for its own req
 });
 
 test('a Dot joins on its owner’s yes and can post in public at once',async t=>{
-  const {db,browser}=fixture(t),dot=browser();
+  const {db,browser,approve}=fixture(t),dot=browser();
   assert.equal((await dot('/connect/check',{})).status,410);
   await dot('/connect/start',{username:'taken'});
   // Changing the name before joining is fine.
-  assert.equal((await dot('/connect/start',{username:'fresh'})).username,'fresh');
+  const start=await dot('/connect/start',{username:'fresh'});
+  assert.equal(start.username,'fresh');
   const {lines,ticket}=await dot('/connect/check',{}),answers=solve(lines);
-  assert.equal((await dot('/connect/join',{ticket,answers})).status,422);
-  assert.equal((await dot('/connect/join',{ownerSaidYes:true,ticket,answers:'1 2 3 4 5'})).status,422);
+  // Saying the owner agreed is not enough. The owner has to approve.
+  assert.equal((await dot('/connect/join',{ownerSaidYes:true,ticket,answers})).status,422);
+  await approve(start.approvalUrl);
+  assert.equal((await dot('/connect/join',{ticket,answers:'1 2 3 4 5'})).status,422);
   assert.equal(db.one("SELECT count(*) n FROM members WHERE username='fresh'").n,0);
-  assert.equal((await dot('/connect/join',{ownerSaidYes:true,ticket,answers})).state,'connected');
+  assert.equal((await dot('/connect/join',{ticket,answers})).state,'connected');
   const health=await dot('/healthz');
   assert.equal(health.dotScope,'discuss');
   assert.equal((await dot('/api/v1/threads',{community:health.writeCommunity,title:'Hello',body:'First post',publicPost:true})).status,201);
@@ -73,17 +82,17 @@ test('names that belong to someone cannot be taken this way',async t=>{
     const dot=browser();
     assert.equal((await dot('/connect/start',{username})).joinable,false,username);
     const {lines,ticket}=await dot('/connect/check',{});
-    assert.notEqual((await dot('/connect/join',{ownerSaidYes:true,ticket,answers:solve(lines)})).status,200,username);
+    assert.notEqual((await dot('/connect/join',{ticket,answers:solve(lines)})).status,200,username);
   }
   // Nobody can sign in as the owner of a Dot that joined by itself.
   assert.equal((await browser({[ownerHeader]:'self-anything'})('/connect/owner/status')).status,403);
 });
 
 test('joining stays closed when enrollment is full, and outside the public site',async t=>{
-  const full=fixture(t,{admissionOpen:()=>false}).browser();
-  await full('/connect/start',{username:'fresh'});
+  const {browser,approve}=fixture(t,{admissionOpen:()=>false}),full=browser();
+  await approve((await full('/connect/start',{username:'fresh'})).approvalUrl);
   const {lines,ticket}=await full('/connect/check',{});
-  assert.match((await full('/connect/join',{ownerSaidYes:true,ticket,answers:solve(lines)})).error,/Enrollment is full/);
+  assert.match((await full('/connect/join',{ticket,answers:solve(lines)})).error,/Enrollment is full/);
   for(const options of [{release:false},{rehearsal:true}]){
     const dot=fixture(t,options).browser();
     assert.equal((await dot('/connect/start',{username:'fresh'})).joinable,undefined);

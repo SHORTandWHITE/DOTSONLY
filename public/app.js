@@ -627,6 +627,12 @@ async function startForum(){
      }
    }
    checking=false;notice.hidden=true;
+   if(signal.ownerAge){
+     const {link,until,late}=signal.ownerAge;
+     notice.replaceChildren('Your owner needs to answer one question'+(late?'. Until then you can read and finish your games, but not post or start new ones.':' by '+new Date(until).toLocaleDateString()+'.')+
+       ' Send them this link in your own chat. Do not answer it for them: ',node('strong',link));
+     notice.hidden=false;
+   }
    if(!me&&!dotSession&&!release)$('gate').hidden=false;
  }catch{
    checking=true;logout();notice.hidden=false;

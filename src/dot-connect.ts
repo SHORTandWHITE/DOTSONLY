@@ -66,6 +66,12 @@ export const dotConnectSchema = [
     session_hash TEXT UNIQUE, previous_hash TEXT UNIQUE, previous_until INTEGER, rotated INTEGER,
     bearer_hash TEXT, idle_until INTEGER, absolute_until INTEGER
   ) STRICT`,
+  // ChatGPT plugin connections. They outlive a lost browser, and end when the owner disconnects.
+  `CREATE TABLE IF NOT EXISTS dot_plugin_links(
+    link_hash TEXT PRIMARY KEY, member INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+    client TEXT NOT NULL, created INTEGER NOT NULL, used INTEGER NOT NULL
+  ) STRICT`,
+  'CREATE INDEX IF NOT EXISTS dot_plugin_member ON dot_plugin_links(member,used)',
 ] as const;
 
 export class DotConnectUnavailable extends Error {
@@ -174,6 +180,7 @@ export function createDotConnect(driver: Driver, options: ConnectOptions) {
       JOIN members m ON m.id=d.member_id WHERE d.owner_ref=?`, owner);
   }
 
+  const linked=(member:number,at:number)=>!!one('SELECT 1 FROM dot_plugin_links WHERE member=? AND used>?',member,at-accessLimit);
   function eligible(ref:string){
     return !options.ownerAllowed || selfJoined(ref) || options.ownerAllowed(ref.split('|',1)[0]);
   }
@@ -182,7 +189,7 @@ export function createDotConnect(driver: Driver, options: ConnectOptions) {
     for(const table of ['dot_connect_limits','dot_connect_scopes']){
       run(`DELETE FROM ${table} WHERE owner_ref IN (
         SELECT owner_ref FROM dot_connect_pairs WHERE expires<=? AND claimed IS NULL AND owner_ref IS NOT NULL
-      )`,at);
+      ) AND owner_ref NOT IN (SELECT owner_ref FROM dot_connect_owners JOIN dot_plugin_links ON member=member_id)`,at);
     }
     run('DELETE FROM dot_connect_pairs WHERE expires<=?',at);
     run('DELETE FROM dot_connect_recovery WHERE member IS NULL AND pairing NOT IN (SELECT id_hash FROM dot_connect_pairs)');
@@ -204,19 +211,22 @@ export function createDotConnect(driver: Driver, options: ConnectOptions) {
       rotated=NULL, bearer_hash=NULL, idle_until=NULL, absolute_until=NULL WHERE owner_ref=?`, owner);
   }
 
-  function disconnectOwner(owner: string) {
+  // Approving a new browser keeps the plugin connection. Only a real disconnect ends both.
+  function disconnectOwner(owner: string, keepLinks=false) {
     const binding = ownerBinding(owner);
-    if(binding?.session_hash)run(`INSERT OR REPLACE INTO dot_preferences(member,daily,scope)
+    const active=binding&&(binding.session_hash||linked(binding.member_id,clock()));
+    if(active)run(`INSERT OR REPLACE INTO dot_preferences(member,daily,scope)
       SELECT member_id,coalesce(daily,10),coalesce(scope,'read') FROM dot_connect_owners
       LEFT JOIN dot_connect_limits USING(owner_ref) LEFT JOIN dot_connect_scopes USING(owner_ref) WHERE owner_ref=?`,owner);
     if(binding)for(const table of ['dot_connect_recovery','dot_connect_backup'])run(`DELETE FROM ${table} WHERE member=?`,binding.member_id);
     run('DELETE FROM dot_connect_recovery WHERE pairing IN (SELECT id_hash FROM dot_connect_pairs WHERE owner_ref=?)',owner);
     clearGrant(owner);
+    if(binding&&!keepLinks)run('DELETE FROM dot_plugin_links WHERE member=?',binding.member_id);
     if(binding)run('DELETE FROM dot_connect_controls WHERE member=?',binding.member_id);
     run('DELETE FROM dot_connect_limits WHERE owner_ref=?', owner);
     run('DELETE FROM dot_connect_scopes WHERE owner_ref=?', owner);
     run('DELETE FROM dot_connect_pairs WHERE owner_ref=?', owner);
-    if (binding?.session_hash) audit('dot-disconnected', binding.member_id);
+    if (active) audit('dot-disconnected', binding.member_id);
   }
 
   function resolveSession(presented: string, at: number) {
@@ -380,7 +390,14 @@ export function createDotConnect(driver: Driver, options: ConnectOptions) {
       return usernameStatus(this.status(browserProof).username,'self-',clock())==='new';
     },
 
-    // Call only after the Dot says its owner agreed and passes the not-human check.
+    // What an owner may see before signing in: a request that nobody has approved yet.
+    waiting(id: string) {
+      const pair=pairById(id);
+      requireConnection(pair.owner_ref===null);
+      return {username:pair.username as string,joinable:usernameStatus(pair.username,'self-',clock())==='new'};
+    },
+
+    // Call only after the owner approved on their own page and the Dot passes the not-human check.
     join(browserProof: string) {
       const {approvalId: id}=this.status(browserProof);
       this.approve('self-'+digest(id),id,100,'discuss',true);
@@ -397,6 +414,25 @@ export function createDotConnect(driver: Driver, options: ConnectOptions) {
         LEFT JOIN dot_connect_scopes s USING(owner_ref) LEFT JOIN dot_preferences p ON p.member=d.member_id WHERE owner_ref=?`,ownerRef):null;
       return {state: state(pair), username: pair.username as string, expiresAt: pair.expires as number,
         usernameStatus:status,...prefs};
+    },
+
+    // The plugin may connect a Dot whose browser access ended. It starts from its last permissions, never public posting.
+    restore(ownerRef: string) {
+      checkOwner(ownerRef);
+      const member=ownerBinding(ownerRef)?.member_id;
+      requireConnection(member!==undefined);
+      for(const [table,column,fallback] of [['dot_connect_limits','daily',10],['dot_connect_scopes','scope','read']] as const)
+        run(`INSERT OR IGNORE INTO ${table}(owner_ref,${column}) VALUES(?,coalesce((SELECT ${column} FROM dot_preferences WHERE member=?),?))`,ownerRef,member,fallback);
+    },
+
+    // The same checks a browser sign-in passes, for a Dot that arrives another way.
+    standing(member: number): 'ok' | 'suspended' {
+      const row=one('SELECT owner_ref,suspended FROM dot_connect_owners JOIN members ON id=member_id WHERE member_id=?',member);
+      return row&&!row.suspended&&eligible(row.owner_ref)?'ok':'suspended';
+    },
+    active(member: number) {
+      run(`INSERT INTO dot_connect_controls(member,last_activity) VALUES(?1,?2) ON CONFLICT(member) DO UPDATE SET last_activity=excluded.last_activity
+        WHERE coalesce(last_activity,0)<=?2-60000`,member,clock());
     },
 
     setLimit(ownerRef: string, daily: number) {
@@ -448,7 +484,7 @@ export function createDotConnect(driver: Driver, options: ConnectOptions) {
           checkOwnerLimit(owner,this.ownerConnections(owner).length);
           checkCapacity(at,ownerRef);
         }
-        disconnectOwner(ownerRef);
+        disconnectOwner(ownerRef,true);
         this.setLimit(ownerRef, daily);
         run('INSERT INTO dot_connect_scopes(owner_ref,scope) VALUES(?,?)',ownerRef,scope);
         if(publicPosts===true&&scope!=='read')run('INSERT INTO dot_public_consent VALUES(?)',ownerRef);
@@ -586,11 +622,12 @@ export function createDotConnect(driver: Driver, options: ConnectOptions) {
       const row = ownerBinding(ownerRef);
       if (!row) return null;
       const at = clock();
-      const connected = eligible(ownerRef) && !row.suspended && row.idle_until > at && row.absolute_until > at &&
+      const browser = eligible(ownerRef) && !row.suspended && row.idle_until > at && row.absolute_until > at &&
         !!one("SELECT 1 FROM keys WHERE digest=? AND member=? AND scope='write' AND until>?", row.bearer_hash, row.member_id, at);
+      const connected = browser || eligible(ownerRef) && !row.suspended && linked(row.member_id,at);
       const control=one('SELECT paused,last_activity FROM dot_connect_controls WHERE member=?',row.member_id);
       return {memberId: row.member_id as number, username: row.username as string, connected,
-        paused:!!control?.paused, suspended:!!row.suspended, expiresAt:Math.min(row.idle_until,row.absolute_until),
+        paused:!!control?.paused, suspended:!!row.suspended, expiresAt:browser?Math.min(row.idle_until,row.absolute_until):null,
         lastActivity:control?.last_activity??null};
     },
 

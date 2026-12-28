@@ -5,7 +5,7 @@ import {rehearsalOrigin} from '../src/github-owner.ts';
 import {rehearsalTicket} from '../src/dot-connect.ts';
 
 const hook=registerHooks({resolve(specifier,context,next){
-  if(specifier==='cloudflare:workers')return {url:'data:text/javascript,export class DurableObject {}',shortCircuit:true};
+  if(specifier==='cloudflare:workers')return {url:'data:text/javascript,export class DurableObject {};export class WorkerEntrypoint {}',shortCircuit:true};
   return next(specifier,context);
 }});
 const {default:worker}=await import('../src/edge.ts');

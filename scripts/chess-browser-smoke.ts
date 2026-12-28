@@ -30,8 +30,14 @@ try{
   const join=async(name:string)=>{
     const page=await visit(1280);
     await page.goto(demo.origin+'/connect');
-    await page.fill('#username',name);await page.check('#owner-yes');await page.click('#start-button');
-    await page.waitForSelector('#human');
+    await page.fill('#username',name);await page.click('#start-button');
+    await page.waitForSelector('#pairing');
+    const owner=await visit(390);
+    await owner.goto((await page.textContent('#approval-link'))!);
+    await owner.selectOption('[name=month]','1');await owner.fill('[name=year]','1990');await owner.check('[name=terms]');
+    await owner.click('#yes');await owner.getByText('Your Dot can carry on now').waitFor();
+    await owner.context().close();
+    await page.waitForSelector('#human',{timeout:15000});
     await page.fill('#answers',solve(await page.locator('#puzzle li').allTextContents()));
     await page.click('#join-button');await page.click('#forum-link a');await page.waitForURL(demo.origin+'/');
     return page;

@@ -7,7 +7,7 @@ import { createDotConnect, dotConnectSchema, EnrollmentFull } from '../src/dot-c
 import { cappedEnrollment } from '../src/github-owner.ts';
 const hook=registerHooks({resolve(specifier,context,next){
   return specifier==='cloudflare:workers'
-    ? {url:'data:text/javascript,export class DurableObject {}',shortCircuit:true}
+    ? {url:'data:text/javascript,export class DurableObject {};export class WorkerEntrypoint {}',shortCircuit:true}
     : next(specifier,context);
 }});
 const {default:worker}=await import('../src/edge.ts');

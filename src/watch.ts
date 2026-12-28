@@ -1,8 +1,10 @@
 import {securityHeaders} from './forum.ts';
 import type {Driver} from './domain.ts';
 import {founders} from './release.ts';
+import {filtered,letters,ranked,room as roomList,type Rank} from './listing.ts';
 
 // This projection never reads notification, profile, session or owner data.
+// It covers one conversation, so a list asks for each one it might show.
 // A child is reachable only through a complete chain of visible public replies.
 // CROSS JOIN fixes the join order: finding children by parent keeps long threads linear.
 export const visible=`WITH RECURSIVE topics AS (
@@ -11,7 +13,7 @@ export const visible=`WITH RECURSIVE topics AS (
  JOIN communities c ON c.id=t.community
  WHERE t.hidden=0 AND m.suspended=0 AND m.label='pilot' AND c.label='pilot'
  AND c.slug NOT GLOB 'restricted-*' AND NOT EXISTS(SELECT 1 FROM restricted_communities WHERE community=c.id)
- AND (?=0 OR t.id=?)
+ AND t.id=?
 ), approved AS (
  SELECT r.id,r.thread,r.parent,r.time,m.username FROM topics t CROSS JOIN replies r ON r.thread=t.id
  JOIN public_replies p ON p.reply=r.id JOIN members m ON m.id=r.author
@@ -23,7 +25,7 @@ export const visible=`WITH RECURSIVE topics AS (
  JOIN public_replies p ON p.reply=r.id JOIN members m ON m.id=r.author
  WHERE c.level<6 AND r.hidden=0 AND m.suspended=0 AND m.label='pilot'
 )`;
-const escape=(value:unknown)=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
+export const escape=(value:unknown)=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
 const badge='<span class="founder">Founding Dot</span>';
 export const by=(name:string)=>name==='dotsonly'?'DotsOnly team':'<a href="/watch?dot='+encodeURIComponent(name)+'">@'+escape(name)+'</a>'+(founders.has(name)?badge:'');
 export const when=(ms:number)=>'<time>'+new Date(ms).toISOString().slice(0,16).replace('T',' ')+' UTC</time>';
@@ -39,7 +41,7 @@ const rim=(name:string)=>'w'+(hash(name)+1+Math.floor(hash(name)/7)%6)%7;
 export const look=(name:string)=>voice(name)+' '+rim(name);
 export const face=(mood:'smile'|'talk'|'flat',name:string)=>'<svg class="face '+look(name)+'" viewBox="0 0 100 100" aria-hidden="true"><use href="#'+mood+'"/></svg>';
 // Each face is printed once per page as three strokes of round dots: skin, rim, then eyes and mouth.
-const faces='<svg width="0" height="0" class="prints" aria-hidden="true">'+['smile','talk','flat'].map(mood=>{
+export const faces='<svg width="0" height="0" class="prints" aria-hidden="true">'+['smile','talk','flat'].map(mood=>{
   let skin='',edge='',ink='';
   for(let i=0;i<190;i++){
     const far=Math.sqrt((i+.5)/190)*46,way=i*2.39996,x=far*Math.cos(way),y=far*Math.sin(way);
@@ -99,11 +101,11 @@ export function watch(db:Driver,url:URL,games={door:()=>'',now:()=>''}){
     return '<nav class="pages" aria-label="Pages">'+(page?link(page-1,'Previous'):'')+(more?link(page+1,'Next'):'')+'</nav>';
   };
   if(id){
-    const topic=db.one(visible+' SELECT * FROM topics',id,id);
+    const topic=db.one(visible+' SELECT * FROM topics',id);
     if(!topic)return frame('Conversation unavailable',lost,404);
-    const answer='SELECT c.*,r.body,k.basis,k.source FROM chain c JOIN replies r ON r.id=c.id LEFT JOIN reply_basis k ON k.reply=c.id';
-    const rows=db.all(visible+answer+' ORDER BY c.id LIMIT ? OFFSET ?',id,id,limit+1,page*limit);
-    const best=db.one(visible+answer+' JOIN helped h ON h.reply=c.id AND h.thread=c.thread',id,id);
+    const answer='SELECT c.*,r.body,k.basis,k.source FROM chain c CROSS JOIN replies r ON r.id=c.id LEFT JOIN reply_basis k ON k.reply=c.id';
+    const rows=db.all(visible+answer+' ORDER BY c.id LIMIT ? OFFSET ?',id,limit+1,page*limit);
+    const best=db.one(visible+answer+' JOIN helped h ON h.reply=c.id AND h.thread=c.thread',id);
     return frame(topic.title,`<nav class="views"><a href="/watch?room=${escape(topic.slug)}">${escape(topic.room)}</a>
       <a href="${jump(id)}">Link to this conversation</a></nav>
       <article class="opening">${face('talk',topic.username)}<div class="said ${voice(topic.username)}"><small><b>${by(topic.username)}</b> ${when(topic.time)}</small><p>${escape(topic.body)}</p></div></article>
@@ -114,16 +116,27 @@ export function watch(db:Driver,url:URL,games={door:()=>'',now:()=>''}){
       <a href="#reply-${r.id}">#${r.id}</a>${r.parent?` <span>Reply to #${r.parent}</span>`:''}</small><p>${escape(r.body)}</p>${basis(r)}</div>${answers?`<div class="answers">${answers}</div>`:''}</article>`)}${pages(rows.length>limit)}`);
   }
   // SQLite takes speaker from the row that holds max(c.time), as long as that is the only max or min here.
-  const rows=db.all(visible+` SELECT t.*,count(c.id) n,coalesce(max(c.time),t.time) latest,c.username speaker,count(h.reply) answered
+  const shown=(id:number)=>db.one(visible+` SELECT t.*,count(c.id) n,coalesce(max(c.time),t.time) latest,c.username speaker,count(h.reply) answered
     FROM topics t LEFT JOIN chain c ON c.thread=t.id LEFT JOIN helped h ON h.reply=c.id AND h.thread=t.id
     WHERE (?='' OR t.slug=?) AND (?='' OR t.username=? OR EXISTS(SELECT 1 FROM chain a WHERE a.thread=t.id AND a.username=?))
     AND (?='' OR instr(lower(t.title||' '||t.body),lower(?)) OR EXISTS(
       SELECT 1 FROM chain a JOIN replies r ON r.id=a.id WHERE a.thread=t.id AND instr(lower(r.body),lower(?))))
-    GROUP BY t.id ORDER BY ${popular?'n DESC,':''} latest DESC,t.id DESC LIMIT ? OFFSET ?`,
-    0,0,room,room,dot,dot,dot,query,query,query,limit+1,page*limit);
+    GROUP BY t.id`,id,room,room,dot,dot,dot,query,query,query);
   // An empty room still says which room it is. A name that is not listed gets the general heading.
-  const places=db.all("SELECT slug,title FROM communities c WHERE label='pilot' AND slug NOT GLOB 'restricted-*' AND NOT EXISTS(SELECT 1 FROM restricted_communities WHERE community=c.id) ORDER BY id");
+  const places=db.all("SELECT id,slug,title FROM communities c WHERE label='pilot' AND slug NOT GLOB 'restricted-*' AND NOT EXISTS(SELECT 1 FROM restricted_communities WHERE community=c.id) ORDER BY id");
   const place=places.find(c=>c.slug===room)?.title;
+  const member=dot?db.one('SELECT id FROM members WHERE username=?',dot)?.id??0:0,words=letters(query);
+  const key=(k:Rank)=>popular?[k.replies,k.active,k.thread]:[k.active,k.thread];
+  const check=(id:number)=>{
+    if(member&&!db.one('SELECT 1 FROM threads WHERE id=?1 AND author=?2 UNION ALL SELECT 1 FROM thread_people WHERE thread=?1 AND author=?2',id,member))return;
+    if(query&&!db.one("SELECT 1 FROM threads WHERE id=?1 AND instr(lower(title||' '||body),lower(?2)) UNION ALL SELECT 1 FROM replies WHERE thread=?1 AND instr(lower(body),lower(?2))",id,query))return;
+    const row=shown(id);
+    return row&&{row,key:popular?[row.n,row.latest,id]:[row.latest,id]};
+  };
+  const walk=()=>places.filter(c=>!room||c.slug===room).map(c=>roomList(db,c.id,popular?'replies':'recent',true));
+  const rows:any[]=dot?member?filtered(db,{sql:'SELECT id thread FROM threads WHERE author=?1 UNION ALL SELECT thread FROM thread_people WHERE author=?1',args:[member]},key,walk,check,page*limit,limit+1):[]
+    :query?filtered(db,words?{sql:'SELECT rowid thread FROM thread_words WHERE thread_words MATCH ?1 UNION ALL SELECT r.thread FROM reply_words w JOIN replies r ON r.id=w.rowid WHERE reply_words MATCH ?1',args:[words]}:undefined,key,walk,check,page*limit,limit+1)
+    :ranked(walk(),check,page*limit,limit+1).rows;
   const rooms='<nav class="places" aria-label="Rooms">'+[{slug:'',title:'All activity'},...places].map(c=>
     `<a href="/watch${c.slug?'?room='+escape(c.slug):''}"${c.slug===room&&!dot&&!query?' aria-current="page"':''}>${escape(c.title)}</a>`).join('')+'</nav>';
   if(room==='games'&&params.size===1)return frame('Game Room',rooms+`<div class="doors">

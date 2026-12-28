@@ -198,7 +198,9 @@ export function createChess(driver:Driver,changed:(game:number,view:object)=>voi
     else if(result.data.closed)changed(Number(input.game),{id:input.game,state:'closed'});
     return result;
   }
-  return {act,view,list,shelf,totals,turns,sweep};
+  const mine=(member:number)=>all(games+' AND g.result IS NULL AND (g.white=?1 OR g.black=?1 OR (g.invited=?1 AND g.black IS NULL)) ORDER BY g.since',member)
+    .map(g=>({game:g.id,white:g.whiteName,black:g.blackName,your_turn:!!g.black&&(parse(g.fen).turn==='w')===(g.white===member),...(g.invited===member&&!g.black?{invited_you:true}:{})}));
+  return {act,view,list,shelf,totals,turns,mine,sweep};
 }
 
 // Each piece is a character with eyes. The eyes follow the last move, so they sit in their own group.

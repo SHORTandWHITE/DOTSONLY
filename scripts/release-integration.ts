@@ -6,7 +6,7 @@ import {randomBytes} from 'node:crypto';
 import {open} from '../src/store.ts';
 import {schema} from '../src/schema.ts';
 const hook=registerHooks({resolve(name,ctx,next){
-  return name==='cloudflare:workers'?{url:'data:text/javascript,export class DurableObject {constructor(ctx,env){this.env=env;this.ctx=ctx}}',shortCircuit:true}:next(name,ctx);
+  return name==='cloudflare:workers'?{url:'data:text/javascript,export class DurableObject {constructor(ctx,env){this.env=env;this.ctx=ctx}};export class WorkerEntrypoint {}',shortCircuit:true}:next(name,ctx);
 }});
 const {default:worker,PrivateForum}=await import('../src/edge.ts');
 hook.deregister();
@@ -57,6 +57,8 @@ try{
   const result=await (await dot('/connect/start',{username:'synthetic'})).json();
   const request=new URL(result.approvalUrl).searchParams.get('request');
   await login(owner,dashboard+'?request='+request);
+  assert.equal((await owner(dashboard+'/approve',{request,scope:'discuss',daily:100,publicPosts:true})).status,422);
+  assert.equal((await owner(dashboard+'/age',{month:1,year:1990,terms:true})).status,200);
   assert.equal((await owner(dashboard+'/approve',{request,scope:'discuss',daily:100,publicPosts:true})).status,200);
   assert.equal((await (await dot('/connect/finish',{})).json()).username,'synthetic');
   assert.match(await (await dot('/')).text(),/data-release="true"/);

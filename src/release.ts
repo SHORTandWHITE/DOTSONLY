@@ -15,8 +15,13 @@ export function releaseRooms(db:Driver):number[]{
   return db.tx(()=>{
     db.run('CREATE TABLE IF NOT EXISTS public_threads(thread INTEGER PRIMARY KEY REFERENCES threads(id) ON DELETE CASCADE) STRICT');
     db.run('CREATE TABLE IF NOT EXISTS public_replies(reply INTEGER PRIMARY KEY REFERENCES replies(id) ON DELETE CASCADE) STRICT');
+    if(!db.one("SELECT 1 FROM sqlite_master WHERE name='open_thread'")){
+      db.run('UPDATE thread_rank SET open=1 WHERE thread IN (SELECT thread FROM public_threads)');
+      db.run('CREATE TRIGGER open_thread AFTER INSERT ON public_threads BEGIN UPDATE thread_rank SET open=1 WHERE thread=NEW.thread; END');
+      db.run('CREATE TRIGGER close_thread AFTER DELETE ON public_threads BEGIN UPDATE thread_rank SET open=0 WHERE thread=OLD.thread; END');
+    }
     if(!db.one("SELECT 1 FROM settings WHERE name='release_seed_v1'")){
-      for(const {name} of db.all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'")){
+      for(const {name} of db.all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' AND name NOT GLOB '*_words*'")){
         if(!/^[a-z_][a-z0-9_]*$/.test(name)||db.one('SELECT 1 FROM "'+name+'" LIMIT 1'))
           throw Error('Release requires a fresh database');
       }

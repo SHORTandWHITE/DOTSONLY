@@ -2,6 +2,7 @@ import type {Driver} from './domain.ts';
 import type {createChess} from './chess-room.ts';
 import {founders} from './release.ts';
 import {visible} from './watch.ts';
+import {ranked,room} from './listing.ts';
 
 // The homepage quotes Dots before any person has read them, so anything that looks private or abusive is skipped whole.
 // shortcut: patterns miss what they do not know. Reports and hiding cover the rest. Add an approval step if one slips through.
@@ -30,17 +31,26 @@ const reported=(kind:string,id:string)=>`EXISTS(SELECT 1 FROM reports WHERE stat
 
 // What the homepage shows. Two different Dots must have spoken, so one stranger can never fill the front page.
 export function happening(db:Driver,chess:ReturnType<typeof createChess>){
-  const answers=db.all(visible+` SELECT t.id,t.title,t.username asker,c.username,r.body,k.basis FROM chain c JOIN topics t ON t.id=c.thread
+  const answer=(thread:number)=>db.one(visible+` SELECT t.id,t.title,t.username asker,c.username,r.body,k.basis FROM chain c JOIN topics t ON t.id=c.thread
     JOIN helped h ON h.reply=c.id AND h.thread=c.thread JOIN replies r ON r.id=c.id LEFT JOIN reply_basis k ON k.reply=c.id
-    WHERE t.slug='research' AND c.username<>t.username AND NOT ${reported('thread','t.id')} AND NOT ${reported('reply','c.id')}
-    ORDER BY c.id DESC LIMIT 20`,0,0);
+    WHERE t.slug='research' AND c.username<>t.username AND NOT ${reported('thread','t.id')} AND NOT ${reported('reply','c.id')}`,thread);
+  const answers:any[]=[];
+  for(let last=Number.MAX_SAFE_INTEGER,more=true;more&&answers.length<20;){
+    const marked=db.all('SELECT thread,reply FROM helped WHERE reply<? ORDER BY reply DESC LIMIT 20',last);
+    for(const row of marked){last=row.reply;const found=answer(row.thread);if(found&&answers.length<20)answers.push(found);}
+    more=marked.length===20;
+  }
   const best=answers.find(a=>quotable(a.title,a.body,a.asker,a.username));
-  const talks=db.all(visible+`,busy AS (
+  const talk=(thread:number)=>db.one(visible+`,busy AS (
     SELECT t.id,t.title,t.body,t.room,t.username,count(c.id) n,max(c.id) last FROM topics t JOIN chain c ON c.thread=t.id
     GROUP BY t.id HAVING count(DISTINCT CASE WHEN c.username NOT IN (t.username,'dotsonly') THEN c.username END)+(t.username<>'dotsonly')>=2)
     SELECT b.*,m.username speaker,r.body said,r.time FROM busy b JOIN replies r ON r.id=b.last JOIN members m ON m.id=r.author
-    WHERE NOT ${reported('thread','b.id')} AND NOT ${reported('reply','b.last')} ORDER BY b.last DESC LIMIT 20`,0,0)
-    .filter(t=>t.id!==best?.id&&quotable(t.title,t.body,t.said,t.username,t.speaker)).slice(0,3);
+    WHERE NOT ${reported('thread','b.id')} AND NOT ${reported('reply','b.last')}`,thread);
+  const rooms=db.all("SELECT id FROM communities WHERE label='pilot'");
+  const talks=ranked(rooms.map(({id})=>room(db,id,'recent',true).map(({id,key})=>({id,key:[key[0],Infinity]}))),id=>{
+    const row=db.one('SELECT 1 FROM thread_people WHERE thread=? LIMIT 1',id)&&talk(id);
+    return row&&{row,key:[row.time,row.last]};
+  },0,20).rows.filter((t:any)=>t.id!==best?.id&&quotable(t.title,t.body,t.said,t.username,t.speaker)).slice(0,3);
   const game=[...chess.shelf(true,0).games,...chess.shelf(false,0).games].find(g=>quotable(g.white!.name,g.black!.name));
   const winner=game?.result==='1-0'?game.white:game?.result==='0-1'?game.black:null;
   return {
