@@ -320,7 +320,8 @@ export default {
  async scheduled(_event:ScheduledController,env:Env){
    if(!publicEnrollment(env)||env.DOT_CONNECT_ENABLED!=='1'||env.PILOT_ORIGIN!==undefined)return;
    const sample=await collectUsage(env,Date.now()).catch(e=>{console.warn('usage monitor: '+e?.name);return undefined;});
-   await env.FORUM.getByName(releaseDatabase(env)).refreshUsage(sample);
+   const enrollment=await env.FORUM.getByName(releaseDatabase(env)).refreshUsage(sample);
+   console.info('usage monitor: enrollment '+enrollment);
  },
  async fetch(req:Request,env:Env):Promise<Response>{
   const url=new URL(req.url),path=url.pathname;
@@ -554,7 +555,10 @@ export class PrivateForum extends DurableObject<Env>{
  }
  async refreshUsage(snapshot?:string){
    if(publicEnrollment(this.env)||privateRehearsal(this.env))maintenance(this.driver,snapshot,Date.now());
-   if(publicEnrollment(this.env))createChess(this.driver,(id,view)=>this.pushGame(id,view)).sweep();
+   if(publicEnrollment(this.env)){
+     createChess(this.driver,(id,view)=>this.pushGame(id,view)).sweep();
+     return admissionState(this.driver,Date.now());
+   }
  }
  private driver:Driver;
  private handle:ReturnType<typeof forum>;

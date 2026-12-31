@@ -21,6 +21,9 @@ const counters=`
  workersInvocationsAdaptive(limit:1,filter:{datetime_geq:$start,datetime_lt:$end}){sum{requests errors}}
  durableObjectsInvocationsAdaptiveGroups(limit:1,filter:{datetime_geq:$start,datetime_lt:$end}){sum{requests errors}}
  durableObjectsPeriodicGroups(limit:1,filter:{datetime_geq:$start,datetime_lt:$end}){sum{duration rowsRead rowsWritten}}`;
+const forumHealth=(prefix:string,start:string)=>`
+ ${prefix}forumWorkers:workersInvocationsAdaptive(limit:1,filter:{scriptName:"dotsonly-community-v1",datetime_geq:${start},datetime_lt:$end}){sum{requests errors}}
+ ${prefix}forumObjects:durableObjectsInvocationsAdaptiveGroups(limit:1,filter:{scriptName:"dotsonly-community-v1",datetime_geq:${start},datetime_lt:$end}){sum{requests errors}}`;
 
 // Usage totals and Cloudflare's own messages only. Stored logs are off, so this shows in a live tail.
 function refused(why:string):undefined{console.warn('usage monitor: '+why);}
@@ -36,6 +39,8 @@ export async function collectUsage(env:MonitorEnv,at:number) {
     viewer{accounts(filter:{accountTag:$account}){
       ${counters}
       ${counters.replaceAll('$start','$midnight').replace(/(\w+)\(limit/g,'today_$1:$1(limit')}
+      ${forumHealth('','$start')}
+      ${forumHealth('today_','$midnight')}
       durableObjectsSqlStorageGroups(limit:1000,filter:{datetime_geq:$start,datetime_lt:$end}){dimensions{namespaceId} max{storedBytes}}
     }}}`;
   const midnight=end-end%day;
@@ -64,13 +69,15 @@ export function project(data:any,at:number){
     largestNamespace=Math.max(largestNamespace,group.max.storedBytes);
   }
   if(!bytes)return;
-  // A few errors are normal. More than ten, and more than 1% of requests, means something is wrong.
-  const healthy=(sum:any)=>valid(sum?.errors)&&sum.errors<=Math.max(10,sum.requests/100);
+  // Keep quota projections account-wide. Only forum errors determine enrollment health.
+  // A few errors are normal. More than ten, and more than 1% of requests, pauses enrollment.
+  const healthy=(sum:any)=>valid(sum?.requests)&&valid(sum?.errors)&&
+    sum.errors<=Math.min(sum.requests,Math.max(10,sum.requests/100));
   const totals=(prefix:string)=>{
     const sum=(name:string)=>data[prefix+name]?.[0]?.sum;
     const worker=sum('workersInvocationsAdaptive'),objects=sum('durableObjectsInvocationsAdaptiveGroups'),db=sum('durableObjectsPeriodicGroups');
-    if(!healthy(worker)||!healthy(objects)||!Number.isFinite(db?.duration)||db.duration<0)return;
-    return [worker.requests,objects.requests,Math.ceil(db.duration),db.rowsRead,db.rowsWritten];
+    if(!healthy(sum('forumWorkers'))||!healthy(sum('forumObjects'))||!Number.isFinite(db?.duration)||db.duration<0)return;
+    return [worker?.requests,objects?.requests,Math.ceil(db.duration),db.rowsRead,db.rowsWritten];
   };
   const prior=totals(''),today=totals('today_');
   if(!prior?.every(valid)||!today?.every(valid))return;

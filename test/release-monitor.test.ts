@@ -12,6 +12,8 @@ for(const prefix of ['','today_']){
   data[prefix+'workersInvocationsAdaptive']=[{sum:{requests:5000,errors:0}}];
   data[prefix+'durableObjectsInvocationsAdaptiveGroups']=[{sum:{requests:4000,errors:0}}];
   data[prefix+'durableObjectsPeriodicGroups']=[{sum:{duration:2.5,rowsRead:300000,rowsWritten:6000}}];
+  data[prefix+'forumWorkers']=[{sum:{requests:5000,errors:0}}];
+  data[prefix+'forumObjects']=[{sum:{requests:4000,errors:0}}];
 }
 test('monitor checks plan attestation, telemetry, quota reserve and API errors',async t=>{
   const env={DOT_FREE_CONFIRMED_UNTIL:String(at+950000),DOT_ACCOUNT_ID:'fixture',DOT_ANALYTICS_TOKEN:'fake'};
@@ -22,6 +24,8 @@ test('monitor checks plan attestation, telemetry, quota reserve and API errors',
     const {variables,query}=JSON.parse(String(init.body));
     assert.equal(variables.start,'2026-12-19T13:00:00Z');
     assert.match(query,/today_workersInvocationsAdaptive:workersInvocationsAdaptive/);
+    assert.match(query,/forumWorkers:workersInvocationsAdaptive\(limit:1,filter:\{scriptName:"dotsonly-community-v1",datetime_geq:\$start/);
+    assert.match(query,/today_forumObjects:durableObjectsInvocationsAdaptiveGroups\(limit:1,filter:\{scriptName:"dotsonly-community-v1",datetime_geq:\$midnight/);
     return Response.json({data:{viewer:{accounts:[data]}},errors});
   });
   assert.equal(await collectUsage({},at),undefined);
@@ -32,15 +36,18 @@ test('monitor checks plan attestation, telemetry, quota reserve and API errors',
   errors=[{message:'incomplete'}];
   assert.equal(await collectUsage(env,at),undefined);
   for(const invalid of [{durableObjectsSqlStorageGroups:[]},{durableObjectsPeriodicGroups:[]},
-    {today_workersInvocationsAdaptive:[{sum:{requests:20,errors:11}}]},
-    {workersInvocationsAdaptive:[{sum:{requests:5000,errors:51}}]},
-    {durableObjectsInvocationsAdaptiveGroups:[{sum:{requests:4000,errors:41}}]},
-    {workersInvocationsAdaptive:[{sum:{requests:5000}}]},
+    {today_forumWorkers:[{sum:{requests:20,errors:11}}]},
+    {forumWorkers:[{sum:{requests:5000,errors:51}}]},
+    {forumObjects:[{sum:{requests:4000,errors:41}}]},
+    {forumWorkers:[{sum:{requests:5000}}]},
+    {durableObjectsInvocationsAdaptiveGroups:[]},
     {durableObjectsPeriodicGroups:[{sum:{duration:8,rowsRead:500,rowsWritten:-1}}]}])
     assert.equal(project({...data,...invalid},at),undefined);
-  for(const fine of [{today_workersInvocationsAdaptive:[{sum:{requests:20,errors:1}}]},
-    {workersInvocationsAdaptive:[{sum:{requests:5000,errors:50}}]}])
+  for(const fine of [{today_forumWorkers:[{sum:{requests:20,errors:1}}]},
+    {forumWorkers:[{sum:{requests:5000,errors:50}}]}])
     assert.ok(project({...data,...fine},at));
+  const townErrors={...data,durableObjectsInvocationsAdaptiveGroups:[{sum:{requests:69000,errors:526}}]};
+  assert.equal(JSON.parse(project(townErrors,at)!).objectRequests,73000);
   // A few visits just after midnight UTC must not look like a full day of traffic.
   const midnight=Date.UTC(2026,11,20,0,10);
   const early={...data,today_workersInvocationsAdaptive:[{sum:{requests:2000,errors:0}}],today_durableObjectsInvocationsAdaptiveGroups:[{sum:{requests:1500,errors:0}}],today_durableObjectsPeriodicGroups:[{sum:{duration:1,rowsRead:20000,rowsWritten:900}}]};
